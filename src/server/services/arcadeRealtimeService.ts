@@ -36,21 +36,37 @@ export interface ArcadeSessionState {
   hostParticipantId: string;
   seatManager: TableSeatManager<Record<string, unknown>>;
   events: ArcadeRealtimeEvent[];
+  latestStateSync: Option<ArcadeRealtimeEvent>;
   eventCounter: number;
   createdAt: number;
   updatedAt: number;
-  subscribers: Map<string, ReadableStreamDefaultController<Uint8Array>>;
+  /** Multiple open SSE streams per participant (e.g. game + live chat, or multi-tab) share one key safely. */
+  subscribers: Map<string, Set<ReadableStreamDefaultController<Uint8Array>>>;
 }
 
 /** Bun closes connections idle for 10s, so streams must hear from the server more often than that. */
 export const ARCADE_HEARTBEAT_INTERVAL_MS = 5000;
+/** Caps recent catch-up events retained per table in RAM; `latestStateSync` is always kept separately. */
+export const DEFAULT_MAX_BUFFERED_EVENTS = 100;
 const HEARTBEAT_CHUNK = new TextEncoder().encode(':keepalive\n\n');
 
 export class ArcadeRealtimeService {
   private sessions: Map<string, ArcadeSessionState> = new Map();
   private heartbeatTimer: Option<ReturnType<typeof setInterval>> = none();
 
-  constructor(private readonly heartbeatIntervalMs: number = ARCADE_HEARTBEAT_INTERVAL_MS) {}
+  constructor(private readonly heartbeatIntervalMs: number = ARCADE_HEARTBEAT_INTERVAL_MS,
+              private readonly maxBufferedEvents: number = DEFAULT_MAX_BUFFERED_EVENTS) {}
+
+  private removeSubscriberController(session: ArcadeSessionState,
+                                     participantId: string,
+                                     controller: ReadableStreamDefaultController<Uint8Array>): void {
+    fromNullable(session.subscribers.get(participantId)).map(controllers => {
+      controllers.delete(controller);
+      if (controllers.size === 0) {
+        session.subscribers.delete(participantId);
+      }
+    });
+  }
 
   /**
    * Sends one SSE comment to every open arcade stream, dropping streams that can no longer be written.
@@ -59,14 +75,16 @@ export class ArcadeRealtimeService {
   public sendHeartbeat(): number {
     let open = 0;
     this.sessions.forEach(session =>
-      session.subscribers.forEach((controller, subId) => {
-        tryCatch(() => controller.enqueue(HEARTBEAT_CHUNK)).match({
-          Ok: () => {
-            open += 1;
-          },
-          Err: () => {
-            session.subscribers.delete(subId);
-          }
+      session.subscribers.forEach((controllers, subId) => {
+        controllers.forEach(controller => {
+          tryCatch(() => controller.enqueue(HEARTBEAT_CHUNK)).match({
+            Ok: () => {
+              open += 1;
+            },
+            Err: () => {
+              this.removeSubscriberController(session, subId, controller);
+            }
+          });
         });
       })
     );
@@ -124,6 +142,7 @@ export class ArcadeRealtimeService {
           hostParticipantId: creatorId,
           seatManager,
           events: [],
+          latestStateSync: none(),
           eventCounter: 0,
           createdAt: now,
           updatedAt: now,
@@ -340,7 +359,11 @@ export class ArcadeRealtimeService {
     if (!sessionOpt.isSome()) return;
 
     const session = sessionOpt.getOrThrow();
-    session.subscribers.set(participantId, controller);
+    const controllers = fromNullable(session.subscribers.get(participantId)).getOrElse(new Set());
+    if (!session.subscribers.has(participantId)) {
+      session.subscribers.set(participantId, controllers);
+    }
+    controllers.add(controller);
     this.ensureHeartbeat();
 
     try {
@@ -353,10 +376,9 @@ export class ArcadeRealtimeService {
       // Replay missed events if client reconnected with Last-Event-ID; otherwise hand a new joiner the
       // latest full table snapshot so they see the current table without waiting for the host
       const isResume = typeof lastEventId === 'number' && lastEventId > 0;
-      const latestSnapshot = [...session.events].reverse().find(e => e.data.actionType === 'state_sync');
       const replay = isResume
         ? session.events.filter((e: ArcadeRealtimeEvent) => e.id > (lastEventId as number))
-        : fromNullable(latestSnapshot).map(e => [e]).getOrElse([]);
+        : session.latestStateSync.map(e => [e]).getOrElse([]);
       replay.forEach((e: ArcadeRealtimeEvent) => {
         // A fresh joiner must apply the snapshot even if they sent it themselves before reloading
         const data = isResume ? e.data : { ...e.data, replayed: true };
@@ -366,16 +388,23 @@ export class ArcadeRealtimeService {
       });
     } catch (err) {
       logger.warn(`[ARCADE_REALTIME] Failed to deliver initial stream greeting to ${participantId}: ${String(err)}`);
-      session.subscribers.delete(participantId);
+      this.removeSubscriberController(session, participantId, controller);
     }
   }
 
   public unsubscribe(sessionCode: string,
-                     participantId: string): void {
-    const sessionOpt = this.getSession(sessionCode);
-    if (sessionOpt.isSome()) {
-      sessionOpt.getOrThrow().subscribers.delete(participantId);
-    }
+                     participantId: string,
+                     controller?: ReadableStreamDefaultController<Uint8Array>): void {
+    this.getSession(sessionCode).map(session => {
+      fromNullable(controller).fold(
+        () => {
+          session.subscribers.delete(participantId);
+        },
+        ctrl => {
+          this.removeSubscriberController(session, participantId, ctrl);
+        }
+      );
+    });
   }
 
   public broadcast(sessionCode: string,
@@ -395,7 +424,13 @@ export class ArcadeRealtimeService {
       timestamp: now
     };
 
+    if (eventType === 'action_dispatched' && data.actionType === 'state_sync') {
+      session.latestStateSync = some(event);
+    }
     session.events.push(event);
+    if (this.maxBufferedEvents > 0 && session.events.length > this.maxBufferedEvents) {
+      session.events.splice(0, session.events.length - this.maxBufferedEvents);
+    }
     session.updatedAt = now;
 
     // Send to all active SSE subscribers
@@ -404,14 +439,31 @@ export class ArcadeRealtimeService {
       `id: ${event.id}\nevent: ${event.eventType}\ndata: ${JSON.stringify(event.data)}\n\n`
     );
 
-    session.subscribers.forEach((controller, subId) => {
-      try {
-        controller.enqueue(sseChunk);
-      } catch (err) {
-        session.subscribers.delete(subId);
-      }
+    session.subscribers.forEach((controllers, subId) => {
+      controllers.forEach(controller => {
+        try {
+          controller.enqueue(sseChunk);
+        } catch (_err) {
+          this.removeSubscriberController(session, subId, controller);
+        }
+      });
     });
 
     return event;
+  }
+
+  /**
+   * Evicts abandoned in-memory arcade sessions with no active stream subscribers whose last activity
+   * predates `cutoffMs` (tabs closed without explicitly calling `/leave`).
+   */
+  public pruneStaleSessions(cutoffMs: number): readonly string[] {
+    const pruned: string[] = [];
+    this.sessions.forEach((session, code) => {
+      if (session.subscribers.size === 0 && session.updatedAt < cutoffMs) {
+        this.sessions.delete(code);
+        pruned.push(code);
+      }
+    });
+    return pruned;
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { exportTableSnapshot, importTableSnapshot, type ArcadeTableSnapshot, type SnapshotableEngine } from '../src/games/multiplayer/tableSnapshot';
-import { HIDDEN_INFO_POLICIES, type HiddenInfoPolicy } from '../src/games/multiplayer/hiddenInfo';
+import { compactHiddenSnapshot, HIDDEN_INFO_POLICIES, type HiddenInfoPolicy } from '../src/games/multiplayer/hiddenInfo';
 import { applyArcadeIntent, createArcadeIntentHandlers, type ArcadeIntentEngines } from '../src/games/multiplayer/arcadeIntentHandlers';
 import type { SeatOwners } from '../src/games/multiplayer/liveSeats';
 import { CardinalUnoEngine } from '../src/games/uno/unoEngine';
@@ -30,13 +30,13 @@ interface Published {
   readonly guestSecrets: Record<string, unknown>;
 }
 
-/** What the host sends: the public (redacted) table to everyone, and the guest's own secrets to the guest. */
+/** What the host sends: the wire-compacted public (redacted) table to everyone, and the guest's own secrets to the guest. */
 const publish = (host: SnapshotableEngine,
                  policy: HiddenInfoPolicy,
                  owners: SeatOwners,
                  guestSeat: string): Published => {
   const full = wire(exportTableSnapshot(host, { owners, game: null }));
-  return { publicTable: wire(policy.redact(full)), guestSecrets: wire({ ...policy.secretsFor(full, guestSeat) }) };
+  return { publicTable: wire(compactHiddenSnapshot(policy.redact(full))), guestSecrets: wire({ ...policy.secretsFor(full, guestSeat) }) };
 };
 
 /** What the guest renders: the public table with its own secrets put back. */
@@ -118,7 +118,8 @@ describe('Live tables: host ↔ guest over the wire, every game', () => {
       expect(JSON.stringify(host.state)).not.toBe(before);
       const second = publish(host, policy, owners, 'p2');
       guestReceives(guest, policy, second, 'p2');
-      expect(wire(policy.redact(wire(exportTableSnapshot(guest, { owners, game: null }))))).toEqual(second.publicTable);
+      expect(wire(compactHiddenSnapshot(policy.redact(wire(exportTableSnapshot(guest, { owners, game: null }))))))
+        .toEqual(second.publicTable);
       expect((guest.state as any).players[1].hand).toEqual(wire((host.state as any).players[1].hand));
     });
   });
@@ -227,7 +228,7 @@ describe('Live tables: host ↔ guest over the wire, every game', () => {
 
     const published = publish(table, policy, owners, String(seat));
     const publicMulti = (published.publicTable.state as any).multi;
-    expect(publicMulti.shoe.every((card: any) => card.hidden === true)).toBe(true);
+    expect(publicMulti.shoe).toEqual({ hiddenCount: host.state.shoe.length });
     expect(publicMulti.dealerHand.filter((card: any) => card.hidden === true).length).toBe(1);
 
     // The host's seat acts first; once it stands the turn passes to the guest (unless the guest was dealt 21)

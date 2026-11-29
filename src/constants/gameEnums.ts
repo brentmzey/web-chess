@@ -418,6 +418,7 @@ export enum SystemControlKeyEnum {
   QuickJoinEnabled = 'arcade.quick_join_enabled',
   ArcadeBotTurnDelayMs = 'arcade.bot_turn_delay_ms',
   ArcadeSyncBatchMs = 'arcade.sync_batch_ms',
+  ChatRateLimitMs = 'chat.rate_limit_ms',
   StaleSessionDays = 'system.stale_session_days',
   StaleSessionNoMovesDays = 'system.stale_session_no_moves_days',
   ArchiveRotationDays = 'system.archive_rotation_days',

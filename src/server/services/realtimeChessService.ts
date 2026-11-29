@@ -25,10 +25,11 @@ import type {
 } from '../sse/sseTypes';
 
 export class RealtimeChessService {
-  constructor(
-    private repository: SessionRepository,
-    private sseManager: SSEManager
-  ) {}
+  private readonly lastChatSentBySender: Map<string, number> = new Map();
+
+  constructor(private repository: SessionRepository,
+              private sseManager: SSEManager,
+              private readonly chatRateLimitMs: number = 0) {}
 
   public generateSessionCode(): string {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -421,6 +422,12 @@ export class RealtimeChessService {
       return failure('Chat message cannot be empty');
     }
 
+    const now = currentEpochMs();
+    const lastSent = fromNullable(this.lastChatSentBySender.get(params.senderId)).getOrElse(0);
+    if (this.chatRateLimitMs > 0 && lastSent > 0 && now - lastSent < this.chatRateLimitMs) {
+      return failure('Slow down — please wait a moment before sending another chat message.');
+    }
+
     // A client-supplied sessionId that doesn't resolve to a real local session (e.g. stale, or
     // from a different realtime backend) must never become a hard foreign key: the message still
     // sends, just without a session relation, instead of failing the whole request.
@@ -438,6 +445,7 @@ export class RealtimeChessService {
     });
 
     return insertRes.map(record => {
+      this.lastChatSentBySender.set(params.senderId, now);
       resolvedSessionId.map(session => {
         const evtRes = this.repository.recordEvent(session.id, 'chat_message', {
           id: record.id,

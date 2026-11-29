@@ -303,6 +303,15 @@ export const DEFAULT_SYSTEM_CONTROLS: readonly SystemControlInput[] = Object.fre
     bln_is_active: true
   },
   {
+    txt_config_key: SystemControlKeyEnum.ChatRateLimitMs,
+    txt_category: ConfigCategoryEnum.System,
+    txt_label: 'Live Chat Cooldown per Sender (ms)',
+    txt_description: 'Minimum interval in milliseconds enforced between consecutive live chat messages from the same participant',
+    txt_val_type: ConfigValTypeEnum.Number,
+    dec_val_number: 1000,
+    bln_is_active: true
+  },
+  {
     txt_config_key: SystemControlKeyEnum.StaleSessionDays,
     txt_category: ConfigCategoryEnum.System,
     txt_label: 'Stale Session Cleanup Threshold (Days)',

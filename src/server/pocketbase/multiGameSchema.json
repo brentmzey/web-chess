@@ -936,6 +936,7 @@
       ],
       "indexes": [
         "CREATE INDEX `idx_chat_session_code` ON `tbl_chat_messages` (`txt_session_code`, `created`)",
+        "CREATE INDEX `idx_chat_sender_created` ON `tbl_chat_messages` (`txt_sender_id`, `created`)",
         "CREATE INDEX `idx_chat_created` ON `tbl_chat_messages` (`created`)"
       ]
     }

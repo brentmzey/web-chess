@@ -329,4 +329,49 @@ describe('ArcadeRealtimeService - Multi-Game Real-Time Seating & Bot Hot-Swappin
     service.stopHeartbeat();
     expect(chunks.join('')).not.toContain('action_dispatched');
   });
+
+  it('caps buffered events per session while keeping latestStateSync, supports multiple streams per participant, and prunes stale idle rooms', () => {
+    const service = new ArcadeRealtimeService(5000, 3);
+    service.createSession(ArcadeGameEnum.Uno, 'UNO-CAP', 4, 'Host', 'usr_host');
+
+    // Publish an initial state_sync followed by 5 non-sync actions (rotating state_sync out of the 3-event ring buffer)
+    service.dispatchAction('UNO-CAP', 'usr_host', 'state_sync', { version: 1, turn: 7 });
+    for (let i = 1; i <= 5; i++) {
+      service.dispatchAction('UNO-CAP', 'usr_host', 'uno_draw', { step: i });
+    }
+    const session = service.getSession('UNO-CAP').getOrThrow();
+    expect(session.events.length).toBe(3);
+
+    // Fresh joiner still receives latestStateSync even though it rotated out of session.events!
+    const freshChunks: string[] = [];
+    const gameCtrl = { enqueue: (c: Uint8Array) => freshChunks.push(new TextDecoder().decode(c)) } as any;
+    service.subscribe('UNO-CAP', 'usr_host', gameCtrl);
+    expect(freshChunks.join('')).toContain('"turn":7');
+
+    // Second SSE stream for the same participantId (e.g. LiveChatClient on localhost) coexists without overwriting gameCtrl
+    const chatChunks: string[] = [];
+    const chatCtrl = { enqueue: (c: Uint8Array) => chatChunks.push(new TextDecoder().decode(c)) } as any;
+    service.subscribe('UNO-CAP', 'usr_host', chatCtrl);
+    expect(session.subscribers.get('usr_host')!.size).toBe(2);
+
+    service.broadcast('UNO-CAP', 'chat_message', 'usr_peer', { txt_message: 'hi' });
+    expect(freshChunks.some(c => c.includes('chat_message'))).toBe(true);
+    expect(chatChunks.some(c => c.includes('chat_message'))).toBe(true);
+
+    // Unsubscribing chatCtrl alone keeps gameCtrl subscribed
+    service.unsubscribe('UNO-CAP', 'usr_host', chatCtrl);
+    expect(session.subscribers.has('usr_host')).toBe(true);
+    expect(session.subscribers.get('usr_host')!.size).toBe(1);
+
+    // Active subscriber prevents stale eviction even when updatedAt is old
+    session.updatedAt = 100;
+    expect(service.pruneStaleSessions(1000)).toEqual([]);
+
+    // Once the last stream closes, pruneStaleSessions evicts the abandoned session
+    service.unsubscribe('UNO-CAP', 'usr_host', gameCtrl);
+    expect(session.subscribers.has('usr_host')).toBe(false);
+    expect(service.pruneStaleSessions(1000)).toEqual(['UNO-CAP']);
+    expect(service.getSession('UNO-CAP').isNone()).toBe(true);
+    service.stopHeartbeat();
+  });
 });

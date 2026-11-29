@@ -19,9 +19,11 @@ import {
   parseChatMessageInput,
   type ChatMessageRecordData
 } from '../validation/chatSchemas';
+import { PocketBaseMultiplexer } from './pocketbaseMultiplexer';
 
 export const POCKETHOST_URL = 'https://web-chess.pockethost.io';
 export const CHAT_COLLECTION = 'tbl_chat_messages';
+export const DEFAULT_CHAT_RATE_LIMIT_MS = 1000;
 
 const stripChatMessageHtml = (text: string): string =>
   text
@@ -47,9 +49,17 @@ export interface LiveChatConfig {
   readonly senderId?: string;
   readonly sessionId?: string;
   readonly authToken?: string;
+  /** Shared PocketBase SSE multiplexer so chat rides on the active game's SSE stream. */
+  readonly multiplexer?: PocketBaseMultiplexer;
+  /** Optional minimum interval (ms) enforced between consecutive chat sends from this client. */
+  readonly minIntervalMs?: number | (() => number);
 }
 
 export class LiveChatClient {
+  private readonly multiplexer: PocketBaseMultiplexer;
+  private multiplexerUnsub: Option<() => void> = none();
+  private readonly minIntervalSource: number | (() => number);
+  private lastSentAtMs: number = 0;
   private baseUrl: string;
   private sessionCode: Option<string> = none();
   private senderName: string = 'Sanctuary Player';
@@ -65,6 +75,8 @@ export class LiveChatClient {
   private isConnected: boolean = false;
 
   constructor(config: LiveChatConfig = {}) {
+    this.multiplexer = fromNullable(config.multiplexer).getOrElse(new PocketBaseMultiplexer());
+    this.minIntervalSource = config.minIntervalMs ?? 0;
     this.baseUrl = (config.baseUrl ?? LiveChatClient.resolveDefaultBaseUrl()).replace(/\/+$/, '');
     this.senderId = config.senderId || `user_${generateUuidV4().slice(0, 8)}`;
     if (config.senderName) this.senderName = config.senderName;
@@ -72,6 +84,13 @@ export class LiveChatClient {
     if (config.sessionCode) this.sessionCode = some(config.sessionCode);
     if (config.sessionId) this.sessionId = some(config.sessionId);
     if (config.authToken) this.authToken = some(config.authToken);
+  }
+
+  private resolveMinIntervalMs(): number {
+    const raw = typeof this.minIntervalSource === 'function'
+      ? this.minIntervalSource()
+      : this.minIntervalSource;
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
   }
 
   public getBaseUrl(): string {
@@ -247,6 +266,12 @@ export class LiveChatClient {
           Err: async err => failure(err),
           Ok: async () => {
             const now = currentEpochMs();
+            const minInterval = this.resolveMinIntervalMs();
+            if (minInterval > 0 && this.lastSentAtMs > 0 && now - this.lastSentAtMs < minInterval) {
+              return failure(
+                new ValidationError('RATE_LIMITED', 'Slow down — please wait a moment before sending another message.')
+              );
+            }
 
             return matchBool(this.isLocalMode(), {
               true: async () => {
@@ -284,6 +309,7 @@ export class LiveChatClient {
                     txt_message: clean,
                     int_created_at: now
                   };
+                  this.lastSentAtMs = now;
                   this.handleIncomingMessage(msg);
                   return success(msg);
                 });
@@ -333,6 +359,7 @@ export class LiveChatClient {
                         txt_message: clean,
                         int_created_at: now
                       };
+                  this.lastSentAtMs = now;
                   this.handleIncomingMessage(msg);
                   return success(msg);
                 });
@@ -383,61 +410,44 @@ export class LiveChatClient {
           this.isConnected = false;
         });
       } else {
-        const sseUrl = `${this.baseUrl}/api/realtime`;
-        const es = new EventSource(sseUrl);
-        this.eventSource = some(es);
-
-        es.addEventListener('open', () => {
-          this.isConnected = true;
-        });
-
-        es.addEventListener('PB_CONNECT', async (e: any) => {
-          const data = tryCatch(() => JSON.parse(e.data) as { clientId: string }).getOrElse({ clientId: '' });
-
-          if (data.clientId) {
-            const topic = chatMessagesTopic(code);
-            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-            this.authToken.map(t => {
-              headers['Authorization'] = t;
+        const topic = chatMessagesTopic(code);
+        const unsub = this.multiplexer.subscribe(this.baseUrl, {
+          // Subscribe strictly to this room's filtered topic — never `tbl_chat_messages/*`,
+          // which would broadcast every chat message on the server to every connected browser.
+          topics: [topic],
+          authToken: this.authToken.fold(() => undefined, t => t),
+          onStreamOpen: () => {
+            this.isConnected = true;
+          },
+          onSubscribed: () => {
+            this.isConnected = true;
+          },
+          onEvent: (_evtName, e) => {
+            const payload = tryCatch(() => JSON.parse(e.data) as { action: string; record: Record<string, unknown> }).match({
+              Ok: val => val,
+              Err: () => null
             });
-            await tryCatchAsync(async () =>
-              fetch(`${this.baseUrl}/api/realtime`, {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({
-                  clientId: data.clientId,
-                  subscriptions: [topic, CHAT_COLLECTION, `${CHAT_COLLECTION}/*`]
-                })
-              })
-            );
-          }
-        });
-
-        const handlePbChatMessage = (e: any) => {
-          const payload = tryCatch(() => JSON.parse(e.data) as { action: string; record: Record<string, unknown> }).match({
-            Ok: val => val,
-            Err: () => null
-          });
-          if (payload && payload.action === 'create' && payload.record) {
-            const parsed = ChatMessageRecordSchema.safeParse(payload.record);
-            if (parsed.success && parsed.data.txt_session_code === code) {
-              this.handleIncomingMessage(parsed.data);
+            if (payload && payload.action === 'create' && payload.record) {
+              const parsed = ChatMessageRecordSchema.safeParse(payload.record);
+              if (parsed.success && parsed.data.txt_session_code === code) {
+                this.handleIncomingMessage(parsed.data);
+              }
+            }
+          },
+          onError: (_err, _readyState, source) => {
+            if (source === 'stream') {
+              this.isConnected = false;
             }
           }
-        };
-
-        const topic = chatMessagesTopic(code);
-        es.addEventListener(topic, handlePbChatMessage);
-        es.addEventListener(CHAT_COLLECTION, handlePbChatMessage);
-
-        es.addEventListener('error', () => {
-          this.isConnected = false;
         });
+        this.multiplexerUnsub = some(unsub);
       }
     });
   }
 
   public disconnectSSE(): void {
+    this.multiplexerUnsub.map(unsub => unsub());
+    this.multiplexerUnsub = none();
     this.eventSource.map(es => {
       es.close();
     });
@@ -453,5 +463,6 @@ export class LiveChatClient {
     this.messages = [];
     this.seenMessageIds.clear();
     this.unreadCount = 0;
+    this.lastSentAtMs = 0;
   }
 }

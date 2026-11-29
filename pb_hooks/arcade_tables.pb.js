@@ -20,6 +20,7 @@ onRecordCreate((e) => {
 
 onRecordCreate((e) => {
     const lib = require(`${__hooks}/sanctuary_maintenance.js`);
+    lib.enforceChatRateLimit(e.app, e.record);
     try {
         lib.censorChatMessageSlurs(e.record);
     } catch (err) {
@@ -32,3 +33,12 @@ onRecordCreate((e) => {
     }
     e.next();
 }, "tbl_chat_messages");
+
+onRecordCreate((e) => {
+    e.next();
+    try {
+        require(`${__hooks}/sanctuary_maintenance.js`).recordChessMoveSideEffects(e.app, e.record);
+    } catch (err) {
+        console.warn(`[ChessMoves] Could not fan out chess move side effects: ${err}`);
+    }
+}, "game_moves");

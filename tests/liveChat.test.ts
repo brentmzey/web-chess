@@ -783,7 +783,8 @@ describe('LiveChatClient - connectSSE, setSession, and remaining branch coverage
     expect(sub).toBeTruthy();
     const subBody = JSON.parse(sub.init.body);
     expect(subBody.clientId).toBe('c1');
-    expect(subBody.subscriptions).toEqual([chatMessagesTopic('SANCT-PBSSE'), CHAT_COLLECTION, `${CHAT_COLLECTION}/*`]);
+    // Scoped strictly to this session's filtered topic — never global tbl_chat_messages/* wildcard
+    expect(subBody.subscriptions).toEqual([chatMessagesTopic('SANCT-PBSSE')]);
     expect(sub.init.headers['Authorization']).toBe('tok_x');
 
     const callsBefore = calls.length;
@@ -810,7 +811,7 @@ describe('LiveChatClient - connectSSE, setSession, and remaining branch coverage
     es.emit(topic, { data: JSON.stringify({ action: 'create', record: record() }) });
     expect(client.getMessages().length).toBe(1);
 
-    es.emit(CHAT_COLLECTION, { data: JSON.stringify({ action: 'create', record: record({ id: 'r2', txt_session_code: 'OTHER' }) }) });
+    es.emit(topic, { data: JSON.stringify({ action: 'create', record: record({ id: 'r2', txt_session_code: 'OTHER' }) }) });
     expect(client.getMessages().length).toBe(1);
 
     es.emit(topic, { data: JSON.stringify({ action: 'update', record: record({ id: 'r3' }) }) });
@@ -824,5 +825,76 @@ describe('LiveChatClient - connectSSE, setSession, and remaining branch coverage
 
     es.emit('error');
     expect(client.getIsConnected()).toBe(false);
+  });
+
+  it('enforces client-side minIntervalMs cooldown (number or callback) and resets after failed sends or disconnect', async () => {
+    let dynamicCooldown = 5000;
+    const client = new LiveChatClient({
+      baseUrl: 'http://localhost:3000',
+      sessionCode: 'SANCT-COOL',
+      senderId: 'usr_cool',
+      minIntervalMs: () => dynamicCooldown
+    });
+
+    // Failed send does not start the cooldown window
+    responder = () => new Response('Server error', { status: 500 });
+    expect((await client.sendMessage('First attempt fails')).isFailure()).toBe(true);
+
+    // Immediate retry succeeds and starts the cooldown window
+    responder = (_url, init) => {
+      const body = JSON.parse(String(init?.body || '{}'));
+      return new Response(JSON.stringify({
+        message: {
+          id: 'm_ok_1',
+          txt_session_code: body.sessionCode,
+          txt_sender_id: body.senderId,
+          txt_sender_name: body.senderName,
+          txt_sender_role: body.senderRole,
+          txt_message: body.message,
+          int_created_at: body.createdAt
+        }
+      }), { status: 201 });
+    };
+    expect((await client.sendMessage('Sent cleanly')).isSuccess()).toBe(true);
+
+    // Rapid follow-up within 5000ms is rejected locally without hitting fetch
+    const callsBeforeSpam = calls.length;
+    const blocked = await client.sendMessage('Too fast!');
+    expect(blocked.isFailure()).toBe(true);
+    expect(blocked.match({ Ok: () => '', Err: e => e.code })).toBe('RATE_LIMITED');
+    expect(calls.length).toBe(callsBeforeSpam);
+
+    // Lowering the dynamic config to 0 immediately lifts the throttle
+    dynamicCooldown = 0;
+    expect((await client.sendMessage('Allowed after config edit')).isSuccess()).toBe(true);
+
+    // Server-side RealtimeChessService also enforces per-sender chatRateLimitMs when configured
+    const db = new SanctuaryDatabase(':memory:');
+    const repo = new SessionRepository(db);
+    const sse = new SSEManager(repo);
+    const throttledService = new RealtimeChessService(repo, sse, 5000);
+    expect(throttledService.sendChatMessage({
+      sessionCode: 'SANCT-SRV-COOL',
+      senderId: 'u_1',
+      senderName: 'Alice',
+      senderRole: 'white',
+      message: 'msg 1'
+    }).isSuccess()).toBe(true);
+    const srvBlocked = throttledService.sendChatMessage({
+      sessionCode: 'SANCT-SRV-COOL',
+      senderId: 'u_1',
+      senderName: 'Alice',
+      senderRole: 'white',
+      message: 'msg 2'
+    });
+    expect(srvBlocked.isFailure()).toBe(true);
+    expect(throttledService.sendChatMessage({
+      sessionCode: 'SANCT-SRV-COOL',
+      senderId: 'u_2',
+      senderName: 'Bob',
+      senderRole: 'black',
+      message: 'peer unaffected'
+    }).isSuccess()).toBe(true);
+    db.close();
   });
 });

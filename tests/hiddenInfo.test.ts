@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { exportTableSnapshot, importTableSnapshot, type ArcadeTableSnapshot, type SnapshotableEngine } from '../src/games/multiplayer/tableSnapshot';
-import { HIDDEN_CARD, HIDDEN_INFO_POLICIES, HIDDEN_TEXT, playerListPolicy } from '../src/games/multiplayer/hiddenInfo';
+import { exportTableSnapshot, importTableSnapshot, isCompactHiddenCardRun, type ArcadeTableSnapshot, type SnapshotableEngine } from '../src/games/multiplayer/tableSnapshot';
+import { compactHiddenSnapshot, expandHiddenSnapshot, HIDDEN_CARD, HIDDEN_INFO_POLICIES, HIDDEN_TEXT, playerListPolicy } from '../src/games/multiplayer/hiddenInfo';
 import { CardinalUnoEngine } from '../src/games/uno/unoEngine';
 import { SkipBoEngine } from '../src/games/skipbo/skipboEngine';
 import { Phase10Engine } from '../src/games/phase10/phase10Engine';
@@ -166,5 +166,54 @@ describe('Hidden information policies', () => {
     expect(policy.reveal(empty, 'p1', { hand: [] }).state).toEqual({});
     expect(HIDDEN_INFO_POLICIES.poker!.redact({ ...empty, extras: null }).extras).toBeNull();
     expect(HIDDEN_INFO_POLICIES.blackjack!.redact(empty).state).toEqual({});
+  });
+
+  it('compacts hidden decks and partially hidden stockpiles by 60–83% on the wire and expands losslessly', () => {
+    // 1. 7-seat Blackjack shoe compaction (~15.4 KB -> ~2.6 KB)
+    const single = new BlackjackEngine(500, 'micro-neural', 'balanced');
+    const multi = new BlackjackMultiSeatEngine(7, 10, 500);
+    const bjkTable: SnapshotableEngine = {
+      state: { single: single.state, multi: multi.state },
+      seatManager: multi.seatManager
+    };
+    const bjkPub = HIDDEN_INFO_POLICIES.blackjack!.redact(snapshotOf(bjkTable));
+    const bjkCompact = compactHiddenSnapshot(bjkPub);
+    const rawBytes = Buffer.byteLength(JSON.stringify(bjkPub));
+    const compactBytes = Buffer.byteLength(JSON.stringify(bjkCompact));
+    expect(compactBytes).toBeLessThan(rawBytes * 0.25);
+    expect((bjkCompact.state as any).multi.shoe).toEqual({ hiddenCount: multi.state.shoe.length });
+    expect(expandHiddenSnapshot(bjkCompact)).toEqual(bjkPub);
+
+    // Direct engine import (spectator / unseated path) also expands automatically via decodeSnapshotValue
+    const bjkReceiver: SnapshotableEngine = { state: {}, seatManager: new BlackjackMultiSeatEngine(7, 10, 500).seatManager };
+    expect(importTableSnapshot(bjkReceiver, JSON.parse(JSON.stringify(bjkCompact))).isSuccess()).toBe(true);
+    expect((bjkReceiver.state as any).multi.shoe.length).toBe(multi.state.shoe.length);
+
+    // 2. Skip-Bo partially hidden stockpile (`{ hiddenCount, tail }`) + UNO guest reveal from compact wire
+    const skipbo = new SkipBoEngine('Pilgrim', 'Abbot', 15, undefined, 4);
+    const skipPub = HIDDEN_INFO_POLICIES.skipbo!.redact(snapshotOf(skipbo));
+    const skipCompact = compactHiddenSnapshot(skipPub);
+    expect((skipCompact.state as any).players[0].stockpile.hiddenCount).toBe(14);
+    expect((skipCompact.state as any).players[0].stockpile.tail.length).toBe(1);
+    expect(expandHiddenSnapshot(skipCompact)).toEqual(skipPub);
+
+    const uno = new CardinalUnoEngine('Host', 6);
+    uno.claimSeatForHuman(1, 'Guest');
+    const unoFull = snapshotOf(uno);
+    const unoCompact = compactHiddenSnapshot(HIDDEN_INFO_POLICIES.uno!.redact(unoFull));
+    const unoSecrets = HIDDEN_INFO_POLICIES.uno!.secretsFor(unoFull, 'p2');
+    const revealed = HIDDEN_INFO_POLICIES.uno!.reveal(unoCompact, 'p2', unoSecrets);
+    expect((revealed.state as any).players[1].hand).toEqual(JSON.parse(JSON.stringify(uno.state.players[1]!.hand)));
+    expect((revealed.state as any).drawPile.length).toBe(uno.state.drawPile.length);
+
+    // 3. Guard validation on isCompactHiddenCardRun
+    expect(isCompactHiddenCardRun({ hiddenCount: 10 })).toBe(true);
+    expect(isCompactHiddenCardRun({ hiddenCount: 5, tail: [{ id: 'top' }] })).toBe(true);
+    expect(isCompactHiddenCardRun({ hiddenCount: -1 })).toBe(false);
+    expect(isCompactHiddenCardRun({ hiddenCount: 1.5 })).toBe(false);
+    expect(isCompactHiddenCardRun({ hiddenCount: 5000 })).toBe(false);
+    expect(isCompactHiddenCardRun({ hiddenCount: 5, tail: 'not-array' })).toBe(false);
+    expect(isCompactHiddenCardRun({ hiddenCount: 5, extra: true })).toBe(false);
+    expect(isCompactHiddenCardRun({ other: 1 })).toBe(false);
   });
 });

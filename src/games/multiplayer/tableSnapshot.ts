@@ -19,6 +19,24 @@ export interface SnapshotableEngine {
 
 const OPTION_TAG = '__opt';
 const MAP_TAG = '__map';
+const HIDDEN_COUNT_KEY = 'hiddenCount';
+const HIDDEN_TAIL_KEY = 'tail';
+const MAX_COMPACT_HIDDEN_CARDS = 2000;
+
+/**
+ * Checks whether a plain object is a wire-compacted hidden card sequence (`{ hiddenCount: N }` or
+ * `{ hiddenCount: N, tail: [...] }`) emitted by `compactHiddenSnapshot` in `hiddenInfo.ts`.
+ */
+export const isCompactHiddenCardRun = (record: Record<string, unknown>): boolean => {
+  if (!(HIDDEN_COUNT_KEY in record)) return false;
+  const count = record[HIDDEN_COUNT_KEY];
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > MAX_COMPACT_HIDDEN_CARDS) {
+    return false;
+  }
+  const keys = Object.keys(record);
+  if (keys.length === 1) return true;
+  return keys.length === 2 && HIDDEN_TAIL_KEY in record && Array.isArray(record[HIDDEN_TAIL_KEY]);
+};
 
 /**
  * Converts engine values into plain JSON, tagging `Option` and `Map` values so they can be revived.
@@ -35,7 +53,8 @@ export const encodeSnapshotValue = (value: unknown): unknown => {
 };
 
 /**
- * Reverses `encodeSnapshotValue`, rebuilding `Some`/`None` and `Map` instances.
+ * Reverses `encodeSnapshotValue`, rebuilding `Some`/`None`, `Map` instances, and any
+ * wire-compacted hidden card runs (`{ hiddenCount: N }`) back into placeholder arrays.
  */
 export const decodeSnapshotValue = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(decodeSnapshotValue);
@@ -44,6 +63,14 @@ export const decodeSnapshotValue = (value: unknown): unknown => {
   if (OPTION_TAG in record) return record[OPTION_TAG] === 1 ? some(decodeSnapshotValue(record.v)) : none();
   if (MAP_TAG in record && Array.isArray(record[MAP_TAG])) {
     return new Map((record[MAP_TAG] as [unknown, unknown][]).map(([k, v]) => [k, decodeSnapshotValue(v)]));
+  }
+  if (isCompactHiddenCardRun(record)) {
+    const count = record[HIDDEN_COUNT_KEY] as number;
+    const prefix = Array.from({ length: count }, () => ({ hidden: true, faceUp: false }));
+    const tail = Array.isArray(record[HIDDEN_TAIL_KEY])
+      ? (record[HIDDEN_TAIL_KEY] as unknown[]).map(decodeSnapshotValue)
+      : [];
+    return [...prefix, ...tail];
   }
   return Object.fromEntries(Object.entries(record).map(([k, v]) => [k, decodeSnapshotValue(v)]));
 };

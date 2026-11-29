@@ -77,6 +77,8 @@ const createApp = (schema: Record<string, readonly string[]>,
         return r.data.created < p.cutoff && !r.data.bln_do_not_delete;
       case 'created >= {:since}':
         return r.data.created >= p.since;
+      case 'txt_sender_id = {:sender} && created >= {:since}':
+        return r.data.txt_sender_id === p.sender && r.data.created >= p.since;
       case "id != ''":
         return true;
       case 'txt_config_key = {:key} && bln_is_active = true':
@@ -168,7 +170,9 @@ const fullSchema = () => ({
   tbl_cfg_system_controls: ['txt_config_key', 'dec_val_number', 'bln_is_active'],
   tbl_audit_cleanup_logs: AUDIT_FIELDS,
   tbl_audit_cleanup_logs_history: AUDIT_FIELDS,
-  game_sessions: ['session_code', 'fen', 'status', 'ply', 'do_not_delete'],
+  game_sessions: ['session_code', 'fen', 'status', 'ply', 'current_turn', 'last_move_san', 'winner', 'do_not_delete'],
+  session_events: ['session', 'event_type', 'event_seq', 'payload'],
+  game_moves: ['session', 'ply', 'color', 'from_sq', 'to_sq', 'promotion', 'san', 'fen_after', 'is_check', 'is_checkmate'],
   tbl_archived_game_snapshots: CHESS_SNAPSHOT_FIELDS,
   tbl_archived_game_snapshots_history: CHESS_SNAPSHOT_FIELDS,
   tbl_uno_sessions: ['session_code', 'status', 'do_not_delete'],
@@ -434,6 +438,133 @@ describe('PocketHost maintenance library (sanctuary_maintenance.js)', () => {
     expect(lib.seatedParticipants(app, table.id)).toEqual([]);
     expect(() => seatEvent('usr_late', 'seat_claimed')).toThrow('This arcade table is closed.');
   });
+
+  it('enforces per-sender chat rate limits from tbl_cfg_system_controls and falls open on lookup errors', () => {
+    const lib = loadLib();
+    const app = createApp(fullSchema());
+    const chatCol = app.findCollectionByNameOrId('tbl_chat_messages');
+
+    const msg1 = new FakeRecord(chatCol, { txt_session_code: 'UNO-CHAT1', txt_sender_id: 'usr_1', txt_message: 'first' });
+    expect(() => lib.enforceChatRateLimit(app, msg1)).not.toThrow();
+    app.save(msg1);
+
+    // Rapid second message from the same sender within 1000ms is rejected
+    const msg2 = new FakeRecord(chatCol, { txt_session_code: 'UNO-CHAT1', txt_sender_id: 'usr_1', txt_message: 'spam' });
+    expect(() => lib.enforceChatRateLimit(app, msg2)).toThrow('Slow down');
+
+    // A different sender is unaffected
+    const peerMsg = new FakeRecord(chatCol, { txt_session_code: 'UNO-CHAT1', txt_sender_id: 'usr_2', txt_message: 'hello' });
+    expect(() => lib.enforceChatRateLimit(app, peerMsg)).not.toThrow();
+
+    // Setting chat.rate_limit_ms = 0 disables the cooldown
+    app.insert('tbl_cfg_system_controls', { txt_config_key: 'chat.rate_limit_ms', dec_val_number: 0, bln_is_active: true });
+    expect(() => lib.enforceChatRateLimit(app, msg2)).not.toThrow();
+
+    // Empty sender or DB lookup failure falls open safely
+    expect(() => lib.enforceChatRateLimit(app, new FakeRecord(chatCol, { txt_sender_id: '' }))).not.toThrow();
+    const brokenApp = createApp(fullSchema(), { throwOnFind: 'tbl_chat_messages' });
+    expect(() => lib.enforceChatRateLimit(brokenApp, msg1)).not.toThrow();
+  });
+
+  it('attaches chat messages via prefix-directed lookup (SANCT- vs arcade) with cross-collection fallback', () => {
+    const lib = loadLib();
+    const app = createApp(fullSchema());
+    const chatCol = app.findCollectionByNameOrId('tbl_chat_messages');
+    const sess = app.insert('game_sessions', { session_code: 'SANCT-CH1', fen: 'start', status: 'in_progress', ply: 0 });
+    const tbl = app.insert('tbl_arcade_tables', { session_code: 'UNO-TB1', game_key: 'uno', status: 'active' });
+    const weirdChess = app.insert('game_sessions', { session_code: 'CUSTOM-CHESS', fen: 'start', status: 'in_progress', ply: 0 });
+    const weirdArcade = app.insert('tbl_arcade_tables', { session_code: 'SANCT-ARCADE', game_key: 'uno', status: 'active' });
+
+    const chessChat = new FakeRecord(chatCol, { txt_session_code: 'SANCT-CH1', txt_message: 'e4!' });
+    lib.attachChatMessageToSessionOrTable(app, chessChat);
+    expect(chessChat.data.session).toBe(sess.id);
+    expect(chessChat.data.table).toBeUndefined();
+
+    const arcadeChat = new FakeRecord(chatCol, { txt_session_code: 'UNO-TB1', txt_message: 'draw 4!' });
+    lib.attachChatMessageToSessionOrTable(app, arcadeChat);
+    expect(arcadeChat.data.table).toBe(tbl.id);
+
+    const fallbackChess = new FakeRecord(chatCol, { txt_session_code: 'CUSTOM-CHESS', txt_message: 'hi' });
+    lib.attachChatMessageToSessionOrTable(app, fallbackChess);
+    expect(fallbackChess.data.session).toBe(weirdChess.id);
+
+    const fallbackArcade = new FakeRecord(chatCol, { txt_session_code: 'SANCT-ARCADE', txt_message: 'hi' });
+    lib.attachChatMessageToSessionOrTable(app, fallbackArcade);
+    expect(fallbackArcade.data.table).toBe(weirdArcade.id);
+
+    // Already linked or blank code is a no-op
+    const prelinked = new FakeRecord(chatCol, { txt_session_code: 'SANCT-CH1', session: 'keep_me' });
+    lib.attachChatMessageToSessionOrTable(app, prelinked);
+    expect(prelinked.data.session).toBe('keep_me');
+  });
+
+  it('fans out game_moves into session_events and updates game_sessions atomically on the server', () => {
+    const lib = loadLib();
+    const app = createApp(fullSchema());
+    const sess = app.insert('game_sessions', {
+      session_code: 'SANCT-MV1',
+      fen: 'start',
+      status: 'waiting',
+      ply: 0,
+      current_turn: 'w'
+    });
+    const movesCol = app.findCollectionByNameOrId('game_moves');
+
+    // Normal check move + SAN-inferred promotion
+    const move1 = new FakeRecord(movesCol, {
+      session: sess.id,
+      ply: 1,
+      color: 'w',
+      from_sq: 'e7',
+      to_sq: 'e8',
+      san: 'e8=Q+',
+      fen_after: 'fen_after_prom',
+      is_check: true,
+      is_checkmate: false
+    });
+    lib.recordChessMoveSideEffects(app, move1);
+
+    const evt1 = app.rows.get('session_events')[0]!;
+    expect(evt1.data.event_type).toBe('move_made');
+    expect(evt1.data.payload).toEqual({
+      ply: 1,
+      moveNumber: 1,
+      color: 'w',
+      san: 'e8=Q+',
+      uci: 'e7e8q',
+      fen: 'fen_after_prom',
+      turn: 'b',
+      status: 'check'
+    });
+    expect(sess.data.fen).toBe('fen_after_prom');
+    expect(sess.data.ply).toBe(1);
+    expect(sess.data.current_turn).toBe('b');
+    expect(sess.data.status).toBe('in_progress');
+    expect(sess.data.winner).toBe('');
+
+    // Checkmate move updates status='completed' and winner
+    const mateMove = new FakeRecord(movesCol, {
+      session: sess.id,
+      ply: 2,
+      color: 'b',
+      from_sq: 'd8',
+      to_sq: 'h4',
+      promotion: '',
+      san: 'Qh4#',
+      fen_after: 'fen_mate',
+      is_check: true,
+      is_checkmate: true
+    });
+    lib.recordChessMoveSideEffects(app, mateMove);
+    expect(sess.data.status).toBe('completed');
+    expect(sess.data.winner).toBe('b');
+    expect(app.rows.get('session_events')[1]!.data.payload.status).toBe('checkmate');
+
+    // Stale lower-ply write never regresses game_sessions; missing session is a safe no-op
+    lib.recordChessMoveSideEffects(app, new FakeRecord(movesCol, { session: sess.id, ply: 1, color: 'w', from_sq: 'a2', to_sq: 'a3', san: 'a3', fen_after: 'stale' }));
+    expect(sess.data.fen).toBe('fen_mate');
+    expect(() => lib.recordChessMoveSideEffects(app, new FakeRecord(movesCol, {}))).not.toThrow();
+  });
 });
 
 describe('PocketHost hook registration', () => {
@@ -507,9 +638,10 @@ describe('PocketHost hook registration', () => {
     expect(order).toEqual(['attach', 'save', 'activity']);
   });
 
-  it('censors slurs then links each chat message to its session or table before saving, tolerating either step failing', () => {
+  it('enforces chat rate limit, censors slurs, and links each chat message to its session or table before saving', () => {
     const order: string[] = [];
     const okLib = {
+      enforceChatRateLimit: () => order.push('ratelimit'),
       censorChatMessageSlurs: () => order.push('censor'),
       attachChatMessageToSessionOrTable: () => order.push('attach')
     };
@@ -519,9 +651,10 @@ describe('PocketHost hook registration', () => {
     const [handler, collection] = registered.create[1];
     expect(collection).toBe('tbl_chat_messages');
     handler({ app: {}, record: {}, next: () => order.push('save') });
-    expect(order).toEqual(['censor', 'attach', 'save']);
+    expect(order).toEqual(['ratelimit', 'censor', 'attach', 'save']);
 
     const failingLib = {
+      enforceChatRateLimit: () => {},
       censorChatMessageSlurs: () => { throw new Error('censor failed'); },
       attachChatMessageToSessionOrTable: () => { throw new Error('attach failed'); }
     };
@@ -530,5 +663,22 @@ describe('PocketHost hook registration', () => {
     let saved = false;
     expect(() => failingRegistered.create[1][0]({ app: {}, record: {}, next: () => { saved = true; } })).not.toThrow();
     expect(saved).toBe(true);
+  });
+
+  it('fans out game_moves side effects after saving, tolerating non-fatal hook errors', () => {
+    const order: string[] = [];
+    const lib = {
+      recordChessMoveSideEffects: () => {
+        order.push('fanout');
+        throw new Error('soft chess fanout failure');
+      }
+    };
+    const { sandbox, registered } = sandboxFor(lib);
+    vm.runInNewContext(tablesSource, sandbox);
+
+    const [handler, collection] = registered.create[2];
+    expect(collection).toBe('game_moves');
+    expect(() => handler({ app: {}, record: {}, next: () => order.push('save') })).not.toThrow();
+    expect(order).toEqual(['save', 'fanout']);
   });
 });

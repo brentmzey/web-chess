@@ -66,10 +66,17 @@ function deployHooksViaSftp() {
 
 function deployHooks() {
   if (process.env.POCKETHOST_TOKEN) {
-    deployHooksViaCli();
-  } else {
-    deployHooksViaSftp();
+    try {
+      deployHooksViaCli();
+      return;
+    } catch {
+      console.warn(
+        '[PocketHost CLI] `pockethost deploy` failed (POCKETHOST_TOKEN may have expired — regenerate at ' +
+          'https://pockethost.io/account/tokens); falling back to SFTP...'
+      );
+    }
   }
+  deployHooksViaSftp();
 }
 
 deployHooks();

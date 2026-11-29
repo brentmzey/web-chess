@@ -240,7 +240,9 @@ describe('PocketBaseChessClient Realtime Adapter & PocketHost Connectivity', () 
     });
 
     expect(moveRes.isSuccess()).toBe(true);
-    expect(fetchCalls.length).toBe(3); // moves, events, game_sessions patch
+    // Single collapsed POST to game_moves (server hook fans out session_events + game_sessions)
+    expect(fetchCalls.length).toBe(1);
+    expect(fetchCalls[0]!.url).toContain('/api/collections/game_moves/records');
 
     const submitRes = await client.submitMove('e5', {
       ply: 2,
@@ -261,14 +263,8 @@ describe('PocketBaseChessClient Realtime Adapter & PocketHost Connectivity', () 
     const resignRes = await client.resign();
     expect(resignRes.isSuccess()).toBe(true);
 
-    // Test warning and failure branches in makeMove
-    globalThis.fetch = mock(async (url: any, _init?: any) => {
-      const u = String(url);
-      if (u.includes('session_events/records')) {
-        return new Response('Event failed', { status: 500 });
-      }
-      return new Response('Warning response', { status: 400 });
-    }) as any;
+    // Test failure branches in makeMove (both dev and prod mode logging)
+    globalThis.fetch = mock(async () => new Response('Move failed', { status: 500 })) as any;
 
     const failMove = await client.makeMove({
       ply: 3,
@@ -280,15 +276,8 @@ describe('PocketBaseChessClient Realtime Adapter & PocketHost Connectivity', () 
     });
     expect(failMove.isFailure()).toBe(true);
 
-    // Test patchRes warning branch where event succeeds but patch fails
-    globalThis.fetch = mock(async (_url: any, init?: any) => {
-      if (init?.method === 'PATCH') {
-        return new Response('Patch failed', { status: 400 });
-      }
-      return new Response(JSON.stringify({ id: 'ok' }), { status: 200 });
-    }) as any;
-
-    const patchFailMove = await client.makeMove({
+    setDevModeOverride(some(false));
+    const prodFailMove = await client.makeMove({
       ply: 4,
       color: 'b',
       from: 'b8',
@@ -296,7 +285,8 @@ describe('PocketBaseChessClient Realtime Adapter & PocketHost Connectivity', () 
       san: 'Nc6',
       fenAfter: 'fen-after'
     });
-    expect(patchFailMove.isSuccess()).toBe(true);
+    expect(prodFailMove.isFailure()).toBe(true);
+    setDevModeOverride(none());
   });
 
   it('creates sessions via PocketBaseChessClient.createSession with role branching', async () => {
@@ -604,10 +594,10 @@ describe('PocketBaseChessClient Realtime Adapter & PocketHost Connectivity', () 
     expect(autoWhite.match({ Ok: (j) => j.assignedRole, Err: () => null })).toBe('white');
   });
 
-  it('submits moves with promotion flag and verifies uci payload', async () => {
+  it('submits moves with promotion flag in a single game_moves write', async () => {
     let capturedBody: any = null;
     globalThis.fetch = mock(async (url: any, init?: any) => {
-      if (String(url).includes('session_events') && init?.body) {
+      if (String(url).includes('game_moves/records') && init?.body) {
         capturedBody = JSON.parse(init.body);
       }
       return new Response(JSON.stringify({ id: 'rec-1' }), { status: 200 });
@@ -630,7 +620,10 @@ describe('PocketBaseChessClient Realtime Adapter & PocketHost Connectivity', () 
 
     expect(moveRes.isSuccess()).toBe(true);
     expect(capturedBody).not.toBeNull();
-    expect(capturedBody.payload.uci).toBe('e7e8q');
+    expect(capturedBody.from_sq).toBe('e7');
+    expect(capturedBody.to_sq).toBe('e8');
+    expect(capturedBody.promotion).toBe('q');
+    expect(capturedBody.san).toBe('e8=Q');
   });
 
   it('sanitizes text input and session code strings', () => {

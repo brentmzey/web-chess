@@ -204,6 +204,11 @@
         "required": true
       },
       {
+        "name": "promotion",
+        "type": "text",
+        "required": false
+      },
+      {
         "name": "san",
         "type": "text",
         "required": true

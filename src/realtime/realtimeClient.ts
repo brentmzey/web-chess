@@ -4,6 +4,7 @@ import {
   type Result
 } from '../utils/fp';
 import { logger } from '../utils/logger';
+import type { PocketBaseMultiplexer } from './pocketbaseMultiplexer';
 
 export const toErrorString = (err: unknown): string =>
   err instanceof Error ? err.message : String(err);
@@ -15,6 +16,7 @@ export interface RealtimeClientConfig {
   sessionId: string;
   participantId: string;
   token: string;
+  multiplexer?: PocketBaseMultiplexer;
   onOpen?: () => void;
   onError?: (err: unknown) => void;
   onMove?: RealtimeEventHandler<{

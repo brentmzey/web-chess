@@ -14,6 +14,7 @@ import {
   validateArcadeGameConfig,
   validateSystemControl
 } from '../validation/gameSchemas';
+import { PocketBaseMultiplexer } from './pocketbaseMultiplexer';
 
 export const CONFIG_GAMES_COLLECTION = 'tbl_cfg_arcade_games';
 export const CONFIG_CONTROLS_COLLECTION = 'tbl_cfg_system_controls';
@@ -265,47 +266,45 @@ export class ConfigClient {
     return false;
   }
 
+  private registerOnMultiplexer(multiplexer: PocketBaseMultiplexer,
+                                baseUrl: string,
+                                passive: boolean): () => void {
+    const url = baseUrl.replace(/\/+$/, '');
+    const topics = [`${CONFIG_GAMES_COLLECTION}/*`, `${CONFIG_CONTROLS_COLLECTION}/*`];
+    return multiplexer.subscribe(url, {
+      topics,
+      passive,
+      onEvent: (topic, e) => {
+        tryCatch(() => JSON.parse(e.data) as { action?: string; record?: unknown }).map(msg =>
+          this.applyRealtimeConfigChange(topic.split('/')[0]!, String(msg.action ?? 'update'), msg.record)
+        );
+      },
+      onSubscriptionRejected: (msg, status) => {
+        logger.warn(`[CFG_TRACE] Live configuration subscription failed: HTTP ${status} (${msg})`);
+      },
+      onError: err => {
+        logger.warn(`[CFG_TRACE] Live configuration unavailable: ${String(err)}`);
+      }
+    });
+  }
+
   /**
    * Keeps configuration live: subscribes to every change in the PocketBase config collections over
    * SSE, so an operator's edit applies to all open clients without a reload. Returns an unsubscribe.
    */
-  public subscribeRealtime(baseUrl: string = 'https://web-chess.pockethost.io'): () => void {
-    const url = baseUrl.replace(/\/+$/, '');
-    const topics = [`${CONFIG_GAMES_COLLECTION}/*`, `${CONFIG_CONTROLS_COLLECTION}/*`];
-    return tryCatch(() => new EventSource(`${url}/api/realtime`)).match({
-      Ok: es => {
-        es.addEventListener('PB_CONNECT', (e: MessageEvent) => {
-          void tryCatchAsync(async () => {
-            const { clientId } = JSON.parse(e.data) as { clientId: string };
-            const res = await fetch(`${url}/api/realtime`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ clientId, subscriptions: topics })
-            });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          }, err => String(err)).then(res =>
-            res.match({
-              Ok: () => undefined,
-              Err: err => {
-                logger.warn(`[CFG_TRACE] Live configuration subscription failed: ${err}`);
-              }
-            })
-          );
-        });
-        topics.forEach(topic =>
-          es.addEventListener(topic, (e: MessageEvent) => {
-            tryCatch(() => JSON.parse(e.data) as { action?: string; record?: unknown }).map(msg =>
-              this.applyRealtimeConfigChange(topic.split('/')[0]!, String(msg.action ?? 'update'), msg.record)
-            );
-          })
-        );
-        return () => es.close();
-      },
-      Err: err => {
-        logger.warn(`[CFG_TRACE] Live configuration unavailable: ${String(err)}`);
-        return () => undefined;
-      }
-    });
+  public subscribeRealtime(baseUrl: string = 'https://web-chess.pockethost.io',
+                           multiplexer?: PocketBaseMultiplexer): () => void {
+    return this.registerOnMultiplexer(fromNullable(multiplexer).getOrElse(new PocketBaseMultiplexer()), baseUrl, false);
+  }
+
+  /**
+   * Piggybacks live configuration topics (`tbl_cfg_*`) onto a shared `PocketBaseMultiplexer` without
+   * opening a standalone SSE connection on page load. Solo/offline visitors consume zero SSE slots,
+   * while any active multiplayer session automatically receives live operator config changes.
+   */
+  public bindPassiveRealtime(multiplexer: PocketBaseMultiplexer,
+                             baseUrl: string = 'https://web-chess.pockethost.io'): () => void {
+    return this.registerOnMultiplexer(multiplexer, baseUrl, true);
   }
 }
 

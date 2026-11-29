@@ -12,6 +12,10 @@ import {
   type ArcadeEventRecord,
   type ArcadeTableRecord
 } from '../validation/realtimeSchemas';
+import {
+  describePocketBaseHttpFailure,
+  PocketBaseMultiplexer
+} from './pocketbaseMultiplexer';
 
 export const POCKETHOST_URL = 'https://web-chess.pockethost.io';
 export const ARCADE_EVENTS_COLLECTION = 'tbl_arcade_events';
@@ -39,6 +43,8 @@ export interface ArcadeRealtimeConfig {
   readonly onStatusChange?: (status: ArcadeConnectionStatus) => void;
   /** PocketBase auth token of this browser's guest player; required for writes and private records. */
   readonly authToken?: string;
+  /** Shared PocketBase SSE multiplexer so game, private secrets, chat, and config share 1 stream. */
+  readonly multiplexer?: PocketBaseMultiplexer;
 }
 
 const toMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -77,18 +83,7 @@ export interface PrivateSeatState {
   readonly secrets: Readonly<Record<string, unknown>>;
 }
 
-/**
- * Reads a failed response into a readable message, preferring PocketBase field validation details.
- */
-const describeHttpFailure = async (res: Response,
-                                   fallback: string): Promise<string> => {
-  const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string; data?: Record<string, { message?: string }> };
-  const fieldErrors = Object.entries(body.data ?? {})
-    .map(([field, detail]) => `${field}: ${detail?.message ?? 'invalid'}`)
-    .join(', ');
-  const detail = [body.message, fieldErrors].filter(Boolean).join(' ').trim();
-  return body.error ?? (detail || `${fallback}: HTTP ${res.status}`);
-};
+const describeHttpFailure = describePocketBaseHttpFailure;
 
 /**
  * Client-side adapter for arcade table synchronization.
@@ -99,6 +94,8 @@ const describeHttpFailure = async (res: Response,
  * events are replayed after a reconnect.
  */
 export class ArcadeRealtimeClient {
+  private readonly multiplexer: PocketBaseMultiplexer;
+  private multiplexerUnsub: Option<() => void> = none();
   private eventSource: Option<EventSource> = none();
   private clientId: Option<string> = none();
   private lastEventSeq: number = 0;
@@ -112,7 +109,9 @@ export class ArcadeRealtimeClient {
   private readonly seenRecordIds: Set<string> = new Set();
   private readonly eventHandlers: Map<string, Set<ArcadeRealtimeEventHandler>> = new Map();
 
-  constructor(private readonly config: ArcadeRealtimeConfig) {}
+  constructor(private readonly config: ArcadeRealtimeConfig) {
+    this.multiplexer = fromNullable(config.multiplexer).getOrElse(new PocketBaseMultiplexer());
+  }
 
   public getBaseUrl(): string {
     return fromNullable(this.config.baseUrl).getOrElse(
@@ -389,24 +388,14 @@ export class ArcadeRealtimeClient {
     const baseUrl = this.getBaseUrl();
     const topic = arcadeSubscriptionTopic(this.config.sessionCode);
     const privateTopic = arcadePrivateTopic(this.config.sessionCode);
-    const es = new EventSource(`${baseUrl}/api/realtime`);
-    this.eventSource = some(es);
 
-    // PocketBase issues a new clientId on every (re)connect, so the subscription must be re-sent each time
-    es.addEventListener('PB_CONNECT', (e: MessageEvent) => {
-      void tryCatchAsync(async () => {
-        const data = JSON.parse(e.data) as { clientId: string };
-        this.clientId = some(data.clientId);
-
-        const subRes = await fetch(`${baseUrl}/api/realtime`, {
-          method: 'POST',
-          headers: this.jsonHeaders(),
-          body: JSON.stringify({ clientId: data.clientId, subscriptions: [topic, privateTopic] })
-        });
-        if (!subRes.ok) {
-          throw new Error(await describeHttpFailure(subRes, 'Realtime subscription rejected'));
-        }
-
+    const unsub = this.multiplexer.subscribe(baseUrl, {
+      topics: [topic, privateTopic],
+      authToken: this.config.authToken,
+      onHandshake: cid => {
+        this.clientId = some(cid);
+      },
+      onSubscribed: async () => {
         const isReconnect = this.hasConnectedOnce;
         this.reconnectAttempts = 0;
         this.hasConnectedOnce = true;
@@ -429,41 +418,45 @@ export class ArcadeRealtimeClient {
             Err: err => logger.warn('[ARCADE_REALTIME] Missed event replay failed:', err)
           });
         }
-      }, toMessage).then(res =>
-        res.match({
-          Ok: () => undefined,
-          Err: err => {
-            logger.warn('[ARCADE_REALTIME] PocketBase subscription failed:', err);
-            this.config.onError?.(err);
+      },
+      onSubscriptionRejected: msg => {
+        logger.warn('[ARCADE_REALTIME] PocketBase subscription failed:', msg);
+        this.config.onError?.(msg);
+      },
+      onEvent: (evtName, e) => {
+        if (evtName === privateTopic) {
+          parseWith(RealtimeRecordMessageSchema, parseJson(e.data), 'realtime message').match({
+            Ok: msg => {
+              if (msg.action !== 'delete') this.ingestPrivateRecord(msg.record);
+            },
+            Err: () => {
+              logger.warn('[ARCADE_REALTIME] Ignoring malformed private seat message.');
+            }
+          });
+          return;
+        }
+        parseWith(RealtimeRecordMessageSchema, parseJson(e.data), 'realtime message').match({
+          Ok: msg => {
+            // Events are append-only; deletes only happen during server cleanup
+            if (msg.action !== 'delete') this.ingestRecord(msg.record);
+          },
+          Err: () => {
+            logger.warn('[ARCADE_REALTIME] Ignoring malformed arcade event message.');
           }
-        })
-      );
-    });
-
-    es.addEventListener(privateTopic, (e: MessageEvent) => {
-      parseWith(RealtimeRecordMessageSchema, parseJson(e.data), 'realtime message').match({
-        Ok: msg => {
-          if (msg.action !== 'delete') this.ingestPrivateRecord(msg.record);
-        },
-        Err: () => {
-          logger.warn('[ARCADE_REALTIME] Ignoring malformed private seat message.');
+        });
+      },
+      onError: (err, _readyState, source) => {
+        if (source === 'handshake') {
+          logger.warn('[ARCADE_REALTIME] PocketBase subscription failed:', err);
+          this.config.onError?.(err);
+          return;
         }
-      });
+        this.isConnected = false;
+        this.setStatus(this.hasConnectedOnce ? 'reconnecting' : 'offline');
+        this.config.onError?.(err);
+      }
     });
-
-    es.addEventListener(topic, (e: MessageEvent) => {
-      parseWith(RealtimeRecordMessageSchema, parseJson(e.data), 'realtime message').match({
-        Ok: msg => {
-          // Events are append-only; deletes only happen during server cleanup
-          if (msg.action !== 'delete') this.ingestRecord(msg.record);
-        },
-        Err: () => {
-          logger.warn('[ARCADE_REALTIME] Ignoring malformed arcade event message.');
-        }
-      });
-    });
-
-    es.onerror = err => this.handleStreamError(es, err);
+    this.multiplexerUnsub = some(unsub);
   }
 
   private connectLocal(): void {
@@ -541,6 +534,8 @@ export class ArcadeRealtimeClient {
   }
 
   private closeStream(): void {
+    this.multiplexerUnsub.map(unsub => unsub());
+    this.multiplexerUnsub = none();
     this.eventSource.map(es => es.close());
     this.eventSource = none();
     this.clientId = none();

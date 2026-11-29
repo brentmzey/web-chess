@@ -2,13 +2,17 @@ import {
   fromNullable,
   match,
   matchBool,
+  none,
+  some,
   tryCatchAsync,
+  type Option,
   type Result
 } from '../utils/fp';
 import { logger } from '../utils/logger';
 import { isDevMode } from '../utils/env';
 import { currentEpochMs } from '../utils/dateTime';
 import type { RealtimeEventHandler, RealtimeClientConfig } from './realtimeClient';
+import { PocketBaseMultiplexer } from './pocketbaseMultiplexer';
 
 export const POCKETHOST_URL = 'https://web-chess.pockethost.io';
 
@@ -59,8 +63,9 @@ export const sessionEventsTopic = (sessionId: string): string =>
   `session_events?options=${encodeURIComponent(JSON.stringify({ query: { filter: `session="${sessionId}"` } }))}`;
 
 export class PocketBaseChessClient {
-  private eventSource: EventSource | null = null;
-  private clientId: string | null = null;
+  private readonly multiplexer: PocketBaseMultiplexer;
+  private multiplexerUnsub: Option<() => void> = none();
+  private clientIdOpt: Option<string> = none();
   private isConnected: boolean = false;
   private lastEventSeq: number = 0;
   private seenRecordIds: Set<string> = new Set();
@@ -68,10 +73,19 @@ export class PocketBaseChessClient {
   private lastMovePly: number = -1;
 
   constructor(private config: RealtimeClientConfig) {
+    this.multiplexer = fromNullable(config.multiplexer).getOrElse(new PocketBaseMultiplexer());
     if (config.onMove) this.on('move_made', config.onMove as RealtimeEventHandler);
     if (config.onPlayerJoined) this.on('player_joined', config.onPlayerJoined as RealtimeEventHandler);
     if (config.onThemeChanged) this.on('theme_changed', config.onThemeChanged as RealtimeEventHandler);
     if (config.onGameOver) this.on('game_over', config.onGameOver as RealtimeEventHandler);
+  }
+
+  /** Exposes the underlying shared EventSource instance for diagnostics and stream error tests. */
+  public get eventSource(): EventSource | null {
+    return this.multiplexer.getRawEventSource(this.getBaseUrl()).fold(
+      () => null,
+      es => es
+    );
   }
 
   public static getEndpoint(baseUrl?: string): string {
@@ -87,7 +101,10 @@ export class PocketBaseChessClient {
   }
 
   public getClientId(): string | null {
-    return this.clientId;
+    return this.clientIdOpt.fold(
+      () => null,
+      id => id
+    );
   }
 
   public getLastEventSeq(): number {
@@ -121,104 +138,92 @@ export class PocketBaseChessClient {
   }
 
   /**
-   * Connects to PocketHost SSE stream (/api/realtime) and activates subscriptions.
+   * Connects to PocketHost SSE stream (/api/realtime) and activates subscriptions via the shared multiplexer.
    */
   public async connect(): Promise<Result<void, Error>> {
     return tryCatchAsync(async () => {
       const baseUrl = this.getBaseUrl();
       const sseUrl = `${baseUrl}/api/realtime`;
+      const eventsTopic = sessionEventsTopic(this.config.sessionId);
+      const sessionTopic = `game_sessions/${this.config.sessionId}`;
 
       matchBool(isDevMode(), {
         true: () => logger.info(`[PocketBase] Connecting to real-time SSE stream at ${sseUrl}...`),
         false: () => logger.info('Connecting to live multiplayer session...')
       });
 
-      const es = new EventSource(sseUrl);
-      this.eventSource = es;
+      this.multiplexerUnsub.map(unsub => unsub());
 
-      es.addEventListener('PB_CONNECT', async (e: MessageEvent) => {
-        try {
-          const data = JSON.parse(e.data) as { clientId: string };
-          this.clientId = data.clientId;
+      const unsub = this.multiplexer.subscribe(baseUrl, {
+        topics: [eventsTopic, sessionTopic],
+        extraEventNames: ['game_sessions'],
+        onHandshake: clientId => {
+          this.clientIdOpt = some(clientId);
           this.isConnected = true;
           matchBool(isDevMode(), {
-            true: () => logger.info(`[PocketBase] Connected with clientId: ${data.clientId}`),
+            true: () => logger.info(`[PocketBase] Connected with clientId: ${clientId}`),
             false: () => logger.info('Live session connection active.')
           });
-
-          // Submit subscription for session events and session updates
-          const subRes = await fetch(`${baseUrl}/api/realtime`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              clientId: data.clientId,
-              subscriptions: [
-                sessionEventsTopic(this.config.sessionId),
-                `game_sessions/${this.config.sessionId}`
-              ]
-            })
-          });
-
-          if (!subRes.ok) {
-            matchBool(isDevMode(), {
-              true: () => logger.warn(`[PocketBase] Subscription request returned status ${subRes.status}`),
-              false: () => logger.warn('Live session connection notice.')
-            });
-          }
-
+        },
+        onSubscribed: () => {
           if (this.config.onOpen) {
             this.config.onOpen();
           }
-        } catch (err) {
-          logger.error('[PocketBase] Failed handling PB_CONNECT:', err);
+        },
+        onSubscriptionRejected: (_msg, status) => {
+          matchBool(isDevMode(), {
+            true: () => logger.warn(`[PocketBase] Subscription request returned status ${status}`),
+            false: () => logger.warn('Live session connection notice.')
+          });
+          if (this.config.onOpen) {
+            this.config.onOpen();
+          }
+        },
+        onEvent: (evtName, e) => {
+          if (evtName === eventsTopic) {
+            try {
+              const msg = JSON.parse(e.data) as PocketBaseRealtimeMessage;
+              if (msg.action === 'create' && msg.record.session === this.config.sessionId) {
+                const recordId = String(msg.record.id || '');
+                if (recordId) {
+                  if (this.seenRecordIds.has(recordId)) return;
+                  this.seenRecordIds.add(recordId);
+                }
+                const eventType = String(msg.record.event_type);
+                const eventSeq = Number(msg.record.event_seq) || Math.max(currentEpochMs(), this.lastEventSeq + 1);
+                if (eventSeq > this.lastEventSeq) {
+                  this.lastEventSeq = eventSeq;
+                }
+                const payload = msg.record.payload;
+                this.dispatchEvent(eventType, payload, eventSeq);
+              }
+            } catch (err) {
+              logger.error('[PocketBase] Failed handling session_events SSE message:', err);
+            }
+            return;
+          }
+          try {
+            const msg = JSON.parse(e.data) as PocketBaseRealtimeMessage;
+            if (msg.record.id === this.config.sessionId) {
+              this.dispatchEvent('session_updated', msg.record, this.lastEventSeq);
+            }
+          } catch (err) {
+            logger.error('[PocketBase] Failed handling game_sessions SSE message:', err);
+          }
+        },
+        onError: (err, _readyState, source) => {
+          if (source === 'handshake') {
+            logger.error('[PocketBase] Failed handling PB_CONNECT:', err);
+            return;
+          }
+          logger.warn('[PocketBase] SSE stream error / disconnected:', err);
+          this.isConnected = false;
+          if (this.config.onError) {
+            this.config.onError(err);
+          }
         }
       });
-
-      const handleSessionEvent = (e: MessageEvent) => {
-        try {
-          const msg = JSON.parse(e.data) as PocketBaseRealtimeMessage;
-          if (msg.action === 'create' && msg.record.session === this.config.sessionId) {
-            const recordId = String(msg.record.id || '');
-            if (recordId) {
-              if (this.seenRecordIds.has(recordId)) return;
-              this.seenRecordIds.add(recordId);
-            }
-            const eventType = String(msg.record.event_type);
-            const eventSeq = Number(msg.record.event_seq) || Math.max(currentEpochMs(), this.lastEventSeq + 1);
-            if (eventSeq > this.lastEventSeq) {
-              this.lastEventSeq = eventSeq;
-            }
-            const payload = msg.record.payload;
-            this.dispatchEvent(eventType, payload, eventSeq);
-          }
-        } catch (err) {
-          logger.error('[PocketBase] Failed handling session_events SSE message:', err);
-        }
-      };
-
-      es.addEventListener(sessionEventsTopic(this.config.sessionId), handleSessionEvent);
-
-      const handleGameSessionUpdate = (e: MessageEvent) => {
-        try {
-          const msg = JSON.parse(e.data) as PocketBaseRealtimeMessage;
-          if (msg.record.id === this.config.sessionId) {
-            this.dispatchEvent('session_updated', msg.record, this.lastEventSeq);
-          }
-        } catch (err) {
-          logger.error('[PocketBase] Failed handling game_sessions SSE message:', err);
-        }
-      };
-
-      es.addEventListener('game_sessions', handleGameSessionUpdate);
-      es.addEventListener(`game_sessions/${this.config.sessionId}`, handleGameSessionUpdate);
-
-      es.onerror = (err) => {
-        logger.warn('[PocketBase] SSE stream error / disconnected:', err);
-        this.isConnected = false;
-        if (this.config.onError) {
-          this.config.onError(err);
-        }
-      };
+      this.multiplexerUnsub = some(unsub);
     }, toError);
   }
 
@@ -227,18 +232,19 @@ export class PocketBaseChessClient {
   }
 
   public disconnect(): void {
-    if (this.eventSource) {
-      this.eventSource.close();
-      this.eventSource = null;
-    }
+    this.multiplexerUnsub.map(unsub => unsub());
+    this.multiplexerUnsub = none();
     this.isConnected = false;
-    this.clientId = null;
+    this.clientIdOpt = none();
     this.seenRecordIds.clear();
     this.lastMovePly = -1;
   }
 
   /**
-   * Dispatches a chess move to PocketHost.
+   * Dispatches a chess move to PocketHost in a single atomic `game_moves` write.
+   * The server's `onRecordCreate("game_moves")` hook (`pb_hooks/arcade_tables.pb.js`) fans out the
+   * `session_events` (`move_made`) record and updates `game_sessions` in-process, cutting per-move
+   * client HTTP requests by 3x.
    */
   public async makeMove(payload: {
     ply: number;
@@ -266,7 +272,6 @@ export class PocketBaseChessClient {
       const nextSeq = Math.max(currentEpochMs(), this.lastEventSeq + 1);
       this.lastEventSeq = nextSeq;
 
-      // 1. Record move in game_moves
       const moveRes = await fetch(`${baseUrl}/api/collections/game_moves/records`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -276,6 +281,7 @@ export class PocketBaseChessClient {
           color: payload.color,
           from_sq: payload.from,
           to_sq: payload.to,
+          promotion: payload.promotion || '',
           san: payload.san,
           fen_after: payload.fenAfter,
           captured_piece: payload.capturedPiece || '',
@@ -288,61 +294,10 @@ export class PocketBaseChessClient {
       if (!moveRes.ok) {
         const err = await moveRes.text();
         matchBool(isDevMode(), {
-          true: () => logger.warn('[PocketBase] Failed recording game_moves:', err),
-          false: () => logger.warn('Match move record notice.')
-        });
-      }
-
-      // 2. Publish real-time event
-      const eventRes = await fetch(`${baseUrl}/api/collections/session_events/records`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          session: this.config.sessionId,
-          event_type: 'move_made',
-          event_seq: nextSeq,
-          payload: {
-            ply: payload.ply,
-            moveNumber: Math.ceil(payload.ply / 2),
-            color: payload.color,
-            san: payload.san,
-            uci: `${payload.from}${payload.to}${payload.promotion || ''}`,
-            fen: payload.fenAfter,
-            turn: payload.color === 'w' ? 'b' : 'w',
-            status: payload.isCheckmate ? 'checkmate' : (payload.isCheck ? 'check' : 'in_progress')
-          }
-        })
-      });
-
-      if (!eventRes.ok) {
-        const err = await eventRes.text();
-        matchBool(isDevMode(), {
-          true: () => logger.error('[PocketBase] Failed publishing session_events:', err),
+          true: () => logger.error('[PocketBase] Failed recording game_moves:', err),
           false: () => logger.error('Failed to broadcast move.')
         });
         throw new Error(`Failed publishing move event: ${err}`);
-      }
-
-      // 3. Update game_sessions summary
-      const patchRes = await fetch(`${baseUrl}/api/collections/game_sessions/records/${this.config.sessionId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fen: payload.fenAfter,
-          ply: payload.ply,
-          current_turn: payload.color === 'w' ? 'b' : 'w',
-          last_move_san: payload.san,
-          status: payload.isCheckmate ? 'completed' : 'in_progress',
-          winner: payload.isCheckmate ? payload.color : ''
-        })
-      });
-
-      if (!patchRes.ok) {
-        const err = await patchRes.text();
-        matchBool(isDevMode(), {
-          true: () => logger.warn('[PocketBase] Failed patching game_sessions:', err),
-          false: () => logger.warn('Match state update notice.')
-        });
       }
 
       return { success: true, eventSeq: nextSeq };

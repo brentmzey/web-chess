@@ -13,6 +13,7 @@ import { parseChatMessageInput } from '../validation/chatSchemas';
 export interface SanctuaryServerOptions {
   readonly port?: number;
   readonly dbPath?: string;
+  readonly chatRateLimitMs?: number;
 }
 
 const fallbackEmpty = (): Record<string, unknown> => ({});
@@ -33,7 +34,7 @@ export class SanctuaryRealtimeServer {
     this.db = new SanctuaryDatabase(options.dbPath || ':memory:');
     this.repository = new SessionRepository(this.db);
     this.sseManager = new SSEManager(this.repository);
-    this.service = new RealtimeChessService(this.repository, this.sseManager);
+    this.service = new RealtimeChessService(this.repository, this.sseManager, options.chatRateLimitMs ?? 0);
     this.arcadeService = new ArcadeRealtimeService();
     this.multiGameService = new MultiGameService(this.db.getRawDb());
   }
@@ -63,8 +64,10 @@ export class SanctuaryRealtimeServer {
       Err: () => ({ totalPruned: 0, prunedByGame: {} as Record<string, string[]> })
     });
 
-    const prunedCodes = Object.values(arcadeReport.prunedByGame).flat();
-    const totalDeleted = deletedChessSessions + arcadeReport.totalPruned;
+    const inMemoryPruned = this.arcadeService.pruneStaleSessions(cutoffMs);
+    const prunedCodes = [...Object.values(arcadeReport.prunedByGame).flat(), ...inMemoryPruned];
+    const deletedArcadeCount = arcadeReport.totalPruned + inMemoryPruned.length;
+    const totalDeleted = deletedChessSessions + deletedArcadeCount;
     const traceId = `trc_srv_cron_${startMs}_${Math.random().toString(36).slice(2, 8)}`;
 
     this.repository.recordCleanupAudit({
@@ -82,7 +85,7 @@ export class SanctuaryRealtimeServer {
 
     return {
       deletedChessSessions,
-      deletedArcadeSessions: arcadeReport.totalPruned,
+      deletedArcadeSessions: deletedArcadeCount,
       totalDeleted,
       traceId
     };
@@ -453,7 +456,7 @@ export class SanctuaryRealtimeServer {
         const stream = new ReadableStream<Uint8Array>({
           start: controller => {
             this.arcadeService.subscribe(code, participantId, controller, lastEventId);
-            cleanup = () => this.arcadeService.unsubscribe(code, participantId);
+            cleanup = () => this.arcadeService.unsubscribe(code, participantId, controller);
           },
           cancel: () => {
             if (cleanup) cleanup();

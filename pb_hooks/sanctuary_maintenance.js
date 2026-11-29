@@ -23,7 +23,8 @@ const POLICY_DEFAULTS = {
     "system.archive_rotation_days": 30,
     "system.archive_max_rows": 5000,
     "system.history_retention_days": 365,
-    "system.guest_player_retention_days": 30
+    "system.guest_player_retention_days": 30,
+    "chat.rate_limit_ms": 1000
 };
 
 /**
@@ -567,29 +568,139 @@ function censorChatMessageSlurs(message) {
 }
 
 /**
+ * Enforces a per-sender live chat cooldown (`chat.rate_limit_ms` in `tbl_cfg_system_controls`,
+ * default 1000 ms) so a single user cannot exhaust shared PocketHost API or SSE quotas.
+ * Setting `dec_val_number` to 0 on an active `chat.rate_limit_ms` control disables the cooldown.
+ */
+function enforceChatRateLimit(app, message) {
+    const senderId = String(message.getString("txt_sender_id") || "").trim();
+    if (!senderId || !findCollection(app, "tbl_chat_messages")) return;
+
+    let cooldownMs = POLICY_DEFAULTS["chat.rate_limit_ms"];
+    try {
+        const ctrl = app.findFirstRecordByFilter(
+            "tbl_cfg_system_controls",
+            "txt_config_key = {:key} && bln_is_active = true",
+            { key: "chat.rate_limit_ms" }
+        );
+        const configured = ctrl.getFloat("dec_val_number");
+        cooldownMs = configured >= 0 ? configured : cooldownMs;
+    } catch (_missing) {
+        // Use default cooldown
+    }
+    if (cooldownMs <= 0) return;
+
+    let recent = [];
+    try {
+        recent = app.findRecordsByFilter(
+            "tbl_chat_messages",
+            "txt_sender_id = {:sender} && created >= {:since}",
+            "-created",
+            1,
+            0,
+            { sender: senderId, since: toPbDate(Date.now() - cooldownMs) }
+        );
+    } catch (_err) {
+        return;
+    }
+    if (recent.length > 0) {
+        throw new BadRequestError("Slow down — please wait a moment before sending another chat message.");
+    }
+}
+
+/**
  * Links a chat message to its parent game_sessions (if chess) or tbl_arcade_tables (if arcade),
  * so that when the session/table is deleted, the chat message cascades with it.
+ * Checks the matching collection first by prefix (`SANCT-` vs arcade) so normal messages only
+ * execute 1 SQLite index lookup instead of 2.
  */
 function attachChatMessageToSessionOrTable(app, message) {
     const code = message.getString("txt_session_code");
-    if (!code) return;
+    if (!code || message.getString("session") || message.getString("table")) return;
 
-    if (!message.getString("session") && findCollection(app, "game_sessions")) {
+    const tryChess = () => {
+        if (message.getString("session") || !findCollection(app, "game_sessions")) return false;
         try {
             const session = app.findFirstRecordByFilter("game_sessions", "session_code = {:code}", { code: code });
             if (session) {
                 message.set("session", session.id);
+                return true;
             }
         } catch (_) {}
-    }
+        return false;
+    };
 
-    if (!message.getString("table") && findCollection(app, "tbl_arcade_tables")) {
+    const tryArcade = () => {
+        if (message.getString("table") || !findCollection(app, "tbl_arcade_tables")) return false;
         try {
             const table = app.findFirstRecordByFilter("tbl_arcade_tables", "session_code = {:code}", { code: code });
             if (table) {
                 message.set("table", table.id);
+                return true;
             }
         } catch (_) {}
+        return false;
+    };
+
+    if (code.indexOf("SANCT-") === 0) {
+        if (!tryChess()) tryArcade();
+    } else {
+        if (!tryArcade()) tryChess();
+    }
+}
+
+/**
+ * Fans out a newly created `game_moves` record into `session_events` (`move_made`) and updates
+ * `game_sessions` (`fen`, `ply`, `current_turn`, `last_move_san`, `status`, `winner`) inside
+ * PocketBase, eliminating 2 extra HTTP requests per chess move from the browser.
+ */
+function recordChessMoveSideEffects(app, move) {
+    const sessionId = move.getString("session");
+    if (!sessionId) return;
+
+    const ply = move.getInt("ply");
+    const color = move.getString("color") || "w";
+    const nextTurn = color === "w" ? "b" : "w";
+    const san = move.getString("san");
+    const fromSq = move.getString("from_sq");
+    const toSq = move.getString("to_sq");
+    const promoField = move.getString("promotion");
+    const promoMatch = san.match(/=([QRBN])/i);
+    const promotion = (promoField || (promoMatch ? promoMatch[1] : "")).toLowerCase();
+    const fenAfter = move.getString("fen_after");
+    const isCheck = move.getBool("is_check");
+    const isCheckmate = move.getBool("is_checkmate");
+
+    const eventsCollection = findCollection(app, "session_events");
+    if (eventsCollection) {
+        const eventRec = new Record(eventsCollection);
+        eventRec.set("session", sessionId);
+        eventRec.set("event_type", "move_made");
+        eventRec.set("event_seq", Date.now() * 1000 + (ply % 1000));
+        eventRec.set("payload", {
+            ply: ply,
+            moveNumber: Math.ceil(ply / 2),
+            color: color,
+            san: san,
+            uci: `${fromSq}${toSq}${promotion}`,
+            fen: fenAfter,
+            turn: nextTurn,
+            status: isCheckmate ? "checkmate" : (isCheck ? "check" : "in_progress")
+        });
+        app.save(eventRec);
+    }
+
+    if (findCollection(app, "game_sessions")) {
+        const session = app.findRecordById("game_sessions", sessionId);
+        if (ply >= session.getInt("ply")) {
+            session.set("fen", fenAfter);
+            session.set("ply", ply);
+            session.set("current_turn", nextTurn);
+            session.set("last_move_san", san);
+            session.set("status", isCheckmate ? "completed" : "in_progress");
+            session.set("winner", isCheckmate ? color : "");
+            app.save(session);
+        }
     }
 }
 
@@ -628,10 +739,12 @@ module.exports = {
     attachArcadeEventToTable,
     attachChatMessageToSessionOrTable,
     censorChatMessageSlurs,
+    enforceChatRateLimit,
     loadPolicy,
     pruneIdleArcadePlayers,
     pruneOrphanChatMessages,
     recordArcadeTableActivity,
+    recordChessMoveSideEffects,
     seatedParticipants,
     rotateTable,
     runIfOverdue,

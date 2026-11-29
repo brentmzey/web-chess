@@ -113,10 +113,11 @@ import {
   CathedralSolitaireEngine,
   FOUNDATION_SLOT_COUNT
 } from './games/solitaire/solitaireEngine';
-import { LiveChatClient } from './realtime/liveChatClient';
+import { DEFAULT_CHAT_RATE_LIMIT_MS, LiveChatClient } from './realtime/liveChatClient';
 import { ArcadeRealtimeClient, POCKETHOST_URL, type ArcadeConnectionStatus, type PrivateSeatState } from './realtime/arcadeRealtimeClient';
+import { PocketBaseMultiplexer } from './realtime/pocketbaseMultiplexer';
 import { exportTableSnapshot, importTableSnapshot, type ArcadeTableSnapshot, type SnapshotableEngine } from './games/multiplayer/tableSnapshot';
-import { HIDDEN_INFO_POLICIES, type HiddenInfoPolicy, type SeatSecrets } from './games/multiplayer/hiddenInfo';
+import { compactHiddenSnapshot, HIDDEN_INFO_POLICIES, type HiddenInfoPolicy, type SeatSecrets } from './games/multiplayer/hiddenInfo';
 import { type ArcadeIntentPayload, type ArcadeIntentType } from './validation/arcadeIntents';
 import { applyArcadeIntent, createArcadeIntentHandlers } from './games/multiplayer/arcadeIntentHandlers';
 import { ensureArcadePlayer } from './realtime/playerIdentity';
@@ -242,9 +243,10 @@ function main(): void {
       ui.showTemporaryBanner(announcement, 6000);
     }
   });
+  const sharedPocketBaseMultiplexer = new PocketBaseMultiplexer();
   globalConfigClient.fetchRemoteConfig().catch(() => {});
-  // Operator edits to tbl_cfg_* apply live to every open client
-  globalConfigClient.subscribeRealtime();
+  // Piggyback live operator config edits onto any active multiplayer SSE stream (zero idle streams for solo play)
+  globalConfigClient.bindPassiveRealtime(sharedPocketBaseMultiplexer);
 
   // 7. Chess & Match Configuration State
   const chess = new Chess();
@@ -270,7 +272,11 @@ function main(): void {
   let pendingPromotionMove: { from: string; to: string } | null = null;
   let activeRealtimeClient: PocketBaseChessClient | null = null;
   let liveUserRole: 'white' | 'black' | 'spectator' = 'white';
-  const liveChatClient = new LiveChatClient();
+  const liveChatClient = new LiveChatClient({
+    multiplexer: sharedPocketBaseMultiplexer,
+    minIntervalMs: () =>
+      globalConfigClient.getSystemControlValue<number>(SystemControlKeyEnum.ChatRateLimitMs, DEFAULT_CHAT_RATE_LIMIT_MS)
+  });
 
   // Display settings (in-memory + persisted in IndexedDB when session persistence is enabled)
   const displaySettings = getDisplaySettings();
@@ -1655,6 +1661,7 @@ function main(): void {
       sessionId,
       participantId,
       token,
+      multiplexer: sharedPocketBaseMultiplexer,
       onOpen: () => {
         matchBool(isDevMode(), {
           true: () => logger.info('[LIVE] Connected to PocketHost Live Session SSE stream', { sessionId }),
@@ -1718,7 +1725,9 @@ function main(): void {
     const sessionCode = currentLive?.sessionCode || '';
     const playerName = currentLive?.playerName || (liveUserRole === 'white' ? 'White Marble Host' : 'Obsidian Guest');
     if (sessionCode) {
-      void liveChatClient.setSession(sessionCode, playerName, liveUserRole, participantId, sessionId, token);
+      // `token` here is the chess session hex secret, not a PocketBase auth JWT; omitting it keeps
+      // the shared `/api/realtime` subscription valid against PocketBase's JWT auth middleware.
+      void liveChatClient.setSession(sessionCode, playerName, liveUserRole, participantId, sessionId, undefined);
       ui.setChatSessionDetails(sessionCode, playerName, liveUserRole);
     }
   }
@@ -2238,7 +2247,7 @@ function main(): void {
       const policy = hiddenInfoPolicy();
       // Secrets first, so a guest's new hand is already there when the public table arrives
       const secretsSent = policy.map(p => publishGuestSecrets(client, p, full, seq)).getOrElse(Promise.resolve());
-      const publicSnapshot = policy.map(p => p.redact(full)).getOrElse(full);
+      const publicSnapshot = policy.map(p => compactHiddenSnapshot(p.redact(full))).getOrElse(full);
       void secretsSent
         .then(() => client.sendAction('state_sync', publicSnapshot as unknown as Record<string, unknown>))
         .then(res =>
@@ -3548,6 +3557,7 @@ function main(): void {
       participantId: arcadeParticipantId,
       game,
       authToken,
+      multiplexer: sharedPocketBaseMultiplexer,
       onStatusChange: status => {
         if (status === 'live' && hasBeenLive) {
           ui.showTemporaryBanner('Reconnected to the live table.', 2000);
