@@ -52,6 +52,7 @@
                 <span id="turn-text" class="text-[11px] sm:text-sm font-semibold tracking-wide text-stone-100">White Marble's Turn</span>
                 <span id="game-mode-badge" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/30">MINIMAX</span>
                 <span id="difficulty-badge" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-400/15 text-purple-200 border border-purple-400/30">BALANCED</span>
+                <span id="timer-mode-badge" class="hidden text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400/15 text-emerald-200 border border-emerald-400/35">3+2 BLITZ</span>
                 <span id="device-tier-badge" class="hidden md:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-stone-400/15 text-stone-300 border border-stone-400/30">Desktop</span>
             </div>
 
@@ -67,6 +68,26 @@
                     <span class="text-sm">🔮</span>
                     <span id="captured-by-black" class="font-bold">0</span>
                 </div>
+            </div>
+        </div>
+
+        <!-- Competitive Dual Chess Clocks HUD (Visible whenever a timed preset is active) -->
+        <div id="chess-clock-hud" class="hidden md3-glass px-3 py-1.5 rounded-full border border-amber-400/35 bg-stone-950/85 flex items-center justify-between gap-2 sm:gap-3 pointer-events-auto shadow-lg shadow-black/60 max-w-full" role="timer" aria-label="Competitive Chess Clocks">
+            <div id="clock-white-card" class="px-2.5 sm:px-3 py-1 rounded-full border border-white/15 bg-white/5 flex items-center gap-2 transition-all duration-200">
+                <span class="w-2 h-2 rounded-full bg-stone-100 shadow-[0_0_6px_#fff] shrink-0"></span>
+                <span class="text-[10px] uppercase font-bold tracking-wider text-stone-300">White</span>
+                <span id="clock-white-time" class="font-mono tabular-nums text-xs sm:text-sm font-bold text-stone-100 tracking-tight">03:00</span>
+            </div>
+
+            <button type="button" id="btn-clock-preset" class="px-2.5 py-1 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-200 text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 transition shrink-0" title="Active Time Control (Click to open Game Settings)">
+                <span class="material-symbols-rounded text-xs text-amber-300">timer</span>
+                <span id="clock-preset-badge">3+2 BLITZ</span>
+            </button>
+
+            <div id="clock-black-card" class="px-2.5 sm:px-3 py-1 rounded-full border border-white/15 bg-white/5 flex items-center gap-2 transition-all duration-200">
+                <span class="w-2 h-2 rounded-full bg-purple-400 shadow-[0_0_6px_#a855f7] shrink-0"></span>
+                <span class="text-[10px] uppercase font-bold tracking-wider text-purple-200">Black</span>
+                <span id="clock-black-time" class="font-mono tabular-nums text-xs sm:text-sm font-bold text-purple-100 tracking-tight">03:00</span>
             </div>
         </div>
 
@@ -540,11 +561,80 @@
                 </div>
             </div>
 
-            <!-- 4. Pre-Game Rules & Lightweight Encrypted Session Persistence -->
+            <!-- 4. Competitive Chess Timer / Time Control -->
+            <div class="space-y-2" id="pregame-timer-section">
+                <div class="flex items-center justify-between">
+                    <label class="text-xs font-cathedral font-bold text-amber-200 uppercase tracking-wider flex items-center gap-1.5">
+                        <span class="material-symbols-rounded text-sm">timer</span>
+                        <span>4. Time Control (Chess Clock)</span>
+                    </label>
+                    <span id="pregame-timer-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-500/25 text-stone-200 border border-white/15">UNLIMITED</span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5" id="pregame-timer-grid">
+                    <button type="button" data-timer-select="none" class="timer-select-btn p-2 rounded-2xl bg-amber-400/15 hover:bg-amber-400/20 border border-amber-400/70 transition flex flex-col items-center gap-0.5 text-center">
+                        <span class="material-symbols-rounded text-stone-200 text-base">all_inclusive</span>
+                        <span class="text-xs font-semibold text-amber-100">Unlimited</span>
+                        <span class="text-[10px] text-stone-400">Casual</span>
+                    </button>
+                    <button type="button" data-timer-select="bullet_1_0" class="timer-select-btn p-2 rounded-2xl bg-white/5 hover:bg-amber-400/15 border border-white/10 transition flex flex-col items-center gap-0.5 text-center">
+                        <span class="material-symbols-rounded text-rose-300 text-base">bolt</span>
+                        <span class="text-xs font-mono font-bold text-stone-100">1+0</span>
+                        <span class="text-[10px] text-stone-400">Bullet</span>
+                    </button>
+                    <button type="button" data-timer-select="bullet_2_1" class="timer-select-btn p-2 rounded-2xl bg-white/5 hover:bg-amber-400/15 border border-white/10 transition flex flex-col items-center gap-0.5 text-center">
+                        <span class="material-symbols-rounded text-rose-300 text-base">bolt</span>
+                        <span class="text-xs font-mono font-bold text-stone-100">2+1</span>
+                        <span class="text-[10px] text-stone-400">Bullet</span>
+                    </button>
+                    <button type="button" data-timer-select="blitz_3_0" class="timer-select-btn p-2 rounded-2xl bg-white/5 hover:bg-amber-400/15 border border-white/10 transition flex flex-col items-center gap-0.5 text-center">
+                        <span class="material-symbols-rounded text-amber-300 text-base">flash_on</span>
+                        <span class="text-xs font-mono font-bold text-stone-100">3+0</span>
+                        <span class="text-[10px] text-stone-400">Blitz</span>
+                    </button>
+                    <button type="button" data-timer-select="blitz_3_2" class="timer-select-btn p-2 rounded-2xl bg-white/5 hover:bg-amber-400/15 border border-white/10 transition flex flex-col items-center gap-0.5 text-center">
+                        <span class="material-symbols-rounded text-amber-300 text-base">flash_on</span>
+                        <span class="text-xs font-mono font-bold text-stone-100">3+2</span>
+                        <span class="text-[10px] text-stone-400">Blitz</span>
+                    </button>
+                    <button type="button" data-timer-select="blitz_5_0" class="timer-select-btn p-2 rounded-2xl bg-white/5 hover:bg-amber-400/15 border border-white/10 transition flex flex-col items-center gap-0.5 text-center">
+                        <span class="material-symbols-rounded text-amber-300 text-base">flash_on</span>
+                        <span class="text-xs font-mono font-bold text-stone-100">5+0</span>
+                        <span class="text-[10px] text-stone-400">Blitz</span>
+                    </button>
+                    <button type="button" data-timer-select="blitz_5_3" class="timer-select-btn p-2 rounded-2xl bg-white/5 hover:bg-amber-400/15 border border-white/10 transition flex flex-col items-center gap-0.5 text-center">
+                        <span class="material-symbols-rounded text-amber-300 text-base">flash_on</span>
+                        <span class="text-xs font-mono font-bold text-stone-100">5+3</span>
+                        <span class="text-[10px] text-stone-400">Blitz</span>
+                    </button>
+                    <button type="button" data-timer-select="rapid_10_0" class="timer-select-btn p-2 rounded-2xl bg-white/5 hover:bg-amber-400/15 border border-white/10 transition flex flex-col items-center gap-0.5 text-center">
+                        <span class="material-symbols-rounded text-emerald-300 text-base">timer</span>
+                        <span class="text-xs font-mono font-bold text-stone-100">10+0</span>
+                        <span class="text-[10px] text-stone-400">Rapid</span>
+                    </button>
+                    <button type="button" data-timer-select="rapid_15_10" class="timer-select-btn p-2 rounded-2xl bg-white/5 hover:bg-amber-400/15 border border-white/10 transition flex flex-col items-center gap-0.5 text-center">
+                        <span class="material-symbols-rounded text-emerald-300 text-base">timer</span>
+                        <span class="text-xs font-mono font-bold text-stone-100">15+10</span>
+                        <span class="text-[10px] text-stone-400">Rapid</span>
+                    </button>
+                    <button type="button" data-timer-select="classical_30_0" class="timer-select-btn p-2 rounded-2xl bg-white/5 hover:bg-amber-400/15 border border-white/10 transition flex flex-col items-center gap-0.5 text-center">
+                        <span class="material-symbols-rounded text-sky-300 text-base">hourglass_top</span>
+                        <span class="text-xs font-mono font-bold text-stone-100">30+0</span>
+                        <span class="text-[10px] text-stone-400">Classical</span>
+                    </button>
+                </div>
+                <div id="pregame-timer-desc" class="text-[11px] text-emerald-200/90 bg-emerald-950/35 border border-emerald-400/20 rounded-xl px-3 py-2">
+                    Untimed match — take as long as needed to contemplate each move.
+                </div>
+                <div id="timer-locked-inprogress-note" class="hidden text-[10px] text-amber-300 font-medium px-1">
+                    Match in progress: click "Apply & Start New Game" below to start with a new Time Control.
+                </div>
+            </div>
+
+            <!-- 5. Pre-Game Rules & Lightweight Encrypted Session Persistence -->
             <div class="space-y-2">
                 <label class="text-xs font-cathedral font-bold text-amber-200 uppercase tracking-wider flex items-center gap-1.5">
                     <span class="material-symbols-rounded text-sm">gavel</span>
-                    <span>4. Match Rules & Session State</span>
+                    <span>5. Match Rules & Session State</span>
                 </label>
 
                 <!-- Allow Undo Before Game Starts -->
@@ -807,12 +897,28 @@
                     <input type="text" id="live-host-name" value="White Marble Host" maxlength="32" class="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-amber-100 focus:outline-none focus:border-sky-400/60" />
                 </div>
 
-                <div class="grid grid-cols-2 gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div class="space-y-1">
                         <label for="live-host-role" class="text-xs font-semibold text-stone-200">Your Piece Color</label>
                         <select id="live-host-role" class="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-stone-200 focus:outline-none focus:border-sky-400/60">
                             <option value="white">White Marble (Moves First)</option>
                             <option value="black">Black Obsidian (Moves Second)</option>
+                        </select>
+                    </div>
+
+                    <div class="space-y-1">
+                        <label for="live-host-timer" class="text-xs font-semibold text-stone-200">Time Control</label>
+                        <select id="live-host-timer" class="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-stone-200 focus:outline-none focus:border-sky-400/60">
+                            <option value="none">Unlimited (No Clock)</option>
+                            <option value="bullet_1_0">1+0 Bullet</option>
+                            <option value="bullet_2_1">2+1 Bullet</option>
+                            <option value="blitz_3_0">3+0 Blitz</option>
+                            <option value="blitz_3_2">3+2 Blitz (FIDE)</option>
+                            <option value="blitz_5_0">5+0 Blitz</option>
+                            <option value="blitz_5_3">5+3 Blitz</option>
+                            <option value="rapid_10_0">10+0 Rapid</option>
+                            <option value="rapid_15_10">15+10 Rapid (FIDE)</option>
+                            <option value="classical_30_0">30+0 Classical</option>
                         </select>
                     </div>
 
@@ -1055,7 +1161,7 @@
                     <span>Quick Join Any Match:</span>
                 </div>
                 <div class="flex-1 flex items-center gap-2">
-                    <input type="text" id="hub-quick-join-input" placeholder="Paste session link or code (e.g. SANCT-XXXX, BJK-XXXX)..." class="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono uppercase text-amber-100 tracking-wider focus:outline-none focus:border-amber-400/60" />
+                    <input type="text" id="hub-quick-join-input" placeholder="Paste session link or code (e.g. BAR-XXXX, SANCT-XXXX, BJK-XXXX)..." class="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono uppercase text-amber-100 tracking-wider focus:outline-none focus:border-amber-400/60" />
                     <button type="button" id="btn-hub-quick-join" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shadow-md transition">
                         <span class="material-symbols-rounded text-sm">login</span>
                         <span>Join</span>
@@ -1065,7 +1171,55 @@
             <div id="hub-quick-join-feedback" class="hidden text-xs px-3 py-1.5 rounded-xl font-medium"></div>
 
             <!-- Games Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="arcade-hub-games-grid">
+                <!-- 0. Wisconsin Bar Dice (TOP OF ARCADE HUB) -->
+                <div class="game-hub-card relative rounded-2xl p-4 sm:p-5 bg-gradient-to-br from-amber-900/55 via-stone-900/75 to-black/90 border-2 border-amber-400/80 shadow-xl shadow-amber-950/50 flex flex-col justify-between gap-3.5">
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="material-symbols-rounded text-2xl text-amber-300">casino</span>
+                            <span class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-400/25 text-amber-200 border border-amber-300/50">Featured • Top Pick</span>
+                        </div>
+                        <div>
+                            <h3 class="font-cathedral text-base font-bold text-amber-100">Wisconsin Bar Dice</h3>
+                            <div class="text-[11px] font-semibold text-amber-300/90 flex items-center gap-1.5 mt-0.5">
+                                <span class="text-stone-400">Real-Life Game:</span>
+                                <span class="font-bold text-amber-200">Wisconsin Bar Dice ("Aces" / High Man Out)</span>
+                            </div>
+                        </div>
+                        <p class="text-xs text-stone-300 leading-relaxed">Authentic Milwaukee &amp; Northwoods 5-dice leather-cup tavern elimination: Wild Aces, Caller shake pace (1–3 shakes), High Man steps out SAFE, and Best 2-of-3 Final Two Showdown!</p>
+                        <div class="text-[10px] text-amber-300/85 font-mono">Prefix: BAR- • 2-8 Patrons • GSAP Cup Slam &amp; Live SSE</div>
+
+                        <!-- How to Play & Real-Life Rules Accordion -->
+                        <details class="group rounded-xl bg-black/50 border border-white/10 p-2 text-xs transition">
+                            <summary class="font-semibold text-amber-200 cursor-pointer flex items-center justify-between select-none">
+                                <span class="flex items-center gap-1.5">
+                                    <span class="material-symbols-rounded text-sm text-amber-300">menu_book</span>
+                                    <span>How to Play &amp; Real-Life Rules</span>
+                                </span>
+                                <span class="material-symbols-rounded text-sm text-stone-400 group-open:rotate-180 transition-transform">expand_more</span>
+                            </summary>
+                            <div class="mt-2 pt-2 border-t border-white/10 space-y-1.5 text-stone-300 text-[11px] leading-relaxed">
+                                <p><strong class="text-amber-100">Objective:</strong> Roll high hands with Wild Aces (1s) to step out SAFE each round — the final patron left buys the round!</p>
+                                <p><strong class="text-amber-100">Core Rules:</strong> You MUST have at least one Ace (1) to score or farm dice (zero Aces = 0 Wash). Quantity beats face value (56 Five 6s down to 22 Two 2s; 42 beats 36). Caller sets the shake limit (1–3 shakes); Final 2 play Best 2-of-3 Legs.</p>
+                                <a href="https://en.wikipedia.org/wiki/Bar_dice" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 hover:underline font-bold mt-1">
+                                    <span>Official Wisconsin Bar Dice Rules (Wikipedia)</span>
+                                    <span class="material-symbols-rounded text-xs">open_in_new</span>
+                                </a>
+                            </div>
+                        </details>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" data-game-ai="bardice" class="py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-cathedral font-bold text-xs tracking-wider flex items-center justify-center gap-1 shadow-md transition">
+                            <span class="material-symbols-rounded text-sm">smart_toy</span>
+                            <span>PLAY VS AI</span>
+                        </button>
+                        <button type="button" data-game-live="bardice" class="py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-cathedral font-bold text-xs tracking-wider flex items-center justify-center gap-1 shadow-md transition">
+                            <span class="material-symbols-rounded text-sm">sensors</span>
+                            <span>PLAY LIVE</span>
+                        </button>
+                    </div>
+                </div>
+
                 <!-- 1. Wizard's Chess 3D -->
                 <div class="game-hub-card relative rounded-2xl p-4 sm:p-5 bg-gradient-to-br from-amber-950/40 via-stone-900/60 to-black/80 border-2 border-amber-400/60 shadow-lg shadow-amber-950/30 flex flex-col justify-between gap-3.5">
                     <div class="space-y-2">
@@ -1514,6 +1668,7 @@
                 <select class="arcade-quick-switcher bg-black/60 border border-white/20 hover:border-amber-400/50 rounded-full px-2 sm:px-2.5 py-1.5 text-xs text-stone-200 focus:outline-none transition cursor-pointer" aria-label="Switch Arcade Game">
                     <option value="" disabled selected>Switch Game...</option>
                     <option value="hub">🎮 Arcade Suite Hub</option>
+                    <option value="bardice">🎲 Wisconsin Bar Dice</option>
                     <option value="chess">🏰 Wizard's Chess 3D</option>
                     <option value="blackjack">♠️ Gothic Blackjack</option>
                     <option value="poker">🪙 Cathedral Poker</option>
@@ -1707,6 +1862,7 @@
                 <select class="arcade-quick-switcher bg-black/60 border border-white/20 hover:border-amber-400/50 rounded-full px-2 sm:px-2.5 py-1.5 text-xs text-stone-200 focus:outline-none transition cursor-pointer" aria-label="Switch Arcade Game">
                     <option value="" disabled selected>Switch Game...</option>
                     <option value="hub">🎮 Arcade Suite Hub</option>
+                    <option value="bardice">🎲 Wisconsin Bar Dice</option>
                     <option value="chess">🏰 Wizard's Chess 3D</option>
                     <option value="blackjack">♠️ Gothic Blackjack</option>
                     <option value="poker">🪙 Cathedral Poker</option>
@@ -1905,6 +2061,7 @@
                 <select class="arcade-quick-switcher bg-black/60 border border-white/20 hover:border-amber-400/50 rounded-full px-2 sm:px-2.5 py-1.5 text-xs text-stone-200 focus:outline-none transition cursor-pointer" aria-label="Switch Arcade Game">
                     <option value="" disabled selected>Switch Game...</option>
                     <option value="hub">🎮 Arcade Suite Hub</option>
+                    <option value="bardice">🎲 Wisconsin Bar Dice</option>
                     <option value="chess">🏰 Wizard's Chess 3D</option>
                     <option value="blackjack">♠️ Gothic Blackjack</option>
                     <option value="poker">🪙 Cathedral Poker</option>
@@ -2082,6 +2239,7 @@
                 <select class="arcade-quick-switcher bg-black/60 border border-white/20 hover:border-amber-400/50 rounded-full px-2 sm:px-2.5 py-1.5 text-xs text-stone-200 focus:outline-none transition cursor-pointer" aria-label="Switch Arcade Game">
                     <option value="" disabled selected>Switch Game...</option>
                     <option value="hub">🎮 Arcade Suite Hub</option>
+                    <option value="bardice">🎲 Wisconsin Bar Dice</option>
                     <option value="chess">🏰 Wizard's Chess 3D</option>
                     <option value="blackjack">♠️ Gothic Blackjack</option>
                     <option value="poker">🪙 Cathedral Poker</option>
@@ -2269,6 +2427,7 @@
                 <select class="arcade-quick-switcher bg-black/60 border border-white/20 hover:border-amber-400/50 rounded-full px-2 sm:px-2.5 py-1.5 text-xs text-stone-200 focus:outline-none transition cursor-pointer" aria-label="Switch Arcade Game">
                     <option value="" disabled selected>Switch Game...</option>
                     <option value="hub">🎮 Arcade Suite Hub</option>
+                    <option value="bardice">🎲 Wisconsin Bar Dice</option>
                     <option value="chess">🏰 Wizard's Chess 3D</option>
                     <option value="blackjack">♠️ Gothic Blackjack</option>
                     <option value="poker">🪙 Cathedral Poker</option>
@@ -2439,6 +2598,7 @@
                 <select class="arcade-quick-switcher bg-black/60 border border-white/20 hover:border-amber-400/50 rounded-full px-2 sm:px-2.5 py-1.5 text-xs text-stone-200 focus:outline-none transition cursor-pointer" aria-label="Switch Arcade Game">
                     <option value="" disabled selected>Switch Game...</option>
                     <option value="hub">🎮 Arcade Suite Hub</option>
+                    <option value="bardice">🎲 Wisconsin Bar Dice</option>
                     <option value="chess">🏰 Wizard's Chess 3D</option>
                     <option value="blackjack">♠️ Gothic Blackjack</option>
                     <option value="poker">🪙 Cathedral Poker</option>
@@ -2616,6 +2776,7 @@
                 <select class="arcade-quick-switcher bg-black/60 border border-white/20 hover:border-amber-400/50 rounded-full px-2 sm:px-2.5 py-1.5 text-xs text-stone-200 focus:outline-none transition cursor-pointer" aria-label="Switch Arcade Game">
                     <option value="" disabled selected>Switch Game...</option>
                     <option value="hub">🎮 Arcade Suite Hub</option>
+                    <option value="bardice">🎲 Wisconsin Bar Dice</option>
                     <option value="chess">🏰 Wizard's Chess 3D</option>
                     <option value="blackjack">♠️ Gothic Blackjack</option>
                     <option value="poker">🪙 Cathedral Poker</option>
@@ -2769,6 +2930,7 @@
                 <select class="arcade-quick-switcher bg-black/60 border border-white/20 hover:border-amber-400/50 rounded-full px-2 sm:px-2.5 py-1.5 text-xs text-stone-200 focus:outline-none transition cursor-pointer" aria-label="Switch Arcade Game">
                     <option value="" disabled selected>Switch Game...</option>
                     <option value="hub">🎮 Arcade Suite Hub</option>
+                    <option value="bardice">🎲 Wisconsin Bar Dice</option>
                     <option value="chess">🏰 Wizard's Chess 3D</option>
                     <option value="blackjack">♠️ Gothic Blackjack</option>
                     <option value="poker">🪙 Cathedral Poker</option>
@@ -2936,6 +3098,195 @@
                 <button type="button" id="solitaire-btn-new" class="py-3 sm:py-3.5 rounded-2xl bg-purple-700 hover:bg-purple-600 text-white font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 shadow-lg transition active:scale-95">
                     <span class="material-symbols-rounded text-base sm:text-lg">refresh</span>
                     <span>New Game</span>
+                </button>
+            </div>
+        </main>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- WISCONSIN BAR DICE TAVERN THEATER (FULL SCREEN VIEW)                  -->
+    <!-- ===================================================================== -->
+    <div id="bardice-modal" class="arcade-theater-shell fixed inset-0 z-50 flex flex-col bg-[#0b0603] text-stone-100 hidden pointer-events-auto overflow-hidden select-none">
+        <!-- Top Sanctuary Navigation Bar -->
+        <header class="w-full px-2.5 sm:px-8 py-2 sm:py-3 border-b border-amber-500/35 bg-black/65 backdrop-blur-md flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
+            <!-- Left: Return to Hub & Branding -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <button type="button" data-arcade-nav="hub" class="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-400/40 text-xs font-semibold tracking-wide transition shadow-sm" title="Return to Sanctuary Arcade Suite Hub">
+                    <span class="material-symbols-rounded text-base">grid_view</span>
+                    <span class="hidden sm:inline">Arcade Hub</span>
+                </button>
+                <select class="arcade-quick-switcher bg-black/60 border border-white/20 hover:border-amber-400/50 rounded-full px-2 sm:px-2.5 py-1.5 text-xs text-stone-200 focus:outline-none transition cursor-pointer" aria-label="Switch Arcade Game">
+                    <option value="" disabled selected>Switch Game...</option>
+                    <option value="hub">🎮 Arcade Suite Hub</option>
+                    <option value="bardice">🎲 Wisconsin Bar Dice</option>
+                    <option value="chess">🏰 Wizard's Chess 3D</option>
+                    <option value="blackjack">♠️ Gothic Blackjack</option>
+                    <option value="poker">🪙 Cathedral Poker</option>
+                    <option value="skipbo">1️⃣ Sacred Skip-Bo</option>
+                    <option value="phase10">📜 Ten Rites (Phase 10)</option>
+                    <option value="uno">🎨 Cardinal Uno</option>
+                    <option value="avalon">⚔️ The Resistance: Avalon</option>
+                    <option value="set">🔺 Sacred Geometry SET</option>
+                    <option value="solitaire">🃏 Cathedral Solitaire</option>
+                </select>
+                <button type="button" id="btn-close-bardice" data-arcade-nav="chess" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-stone-400 hover:text-stone-200 border border-white/10 text-xs font-medium transition" title="Exit to 3D Chess Sanctuary" aria-label="Return to Sanctuary">
+                    <span class="material-symbols-rounded text-base">church</span>
+                    <span class="hidden xl:inline">Sanctuary</span>
+                </button>
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-amber-950/90 border border-amber-400/60 flex items-center justify-center text-amber-300 shadow-md">
+                        <span class="material-symbols-rounded text-xl">casino</span>
+                    </div>
+                    <div>
+                        <h2 class="font-cathedral text-sm sm:text-base font-bold text-amber-100 tracking-wider">WISCONSIN BAR DICE</h2>
+                        <p class="text-[10px] text-stone-400 hidden md:block">5 Dice • Wild Aces (1s) • High Man Out &amp; Final Two Showdown</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center: Mode Toggle, Patron Count & Live Online Connection Bar -->
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="flex items-center p-1 rounded-2xl bg-black/55 border border-white/10 text-xs">
+                    <button type="button" id="bardice-tab-ai" class="px-3 py-1 rounded-xl bg-amber-500 text-stone-950 font-bold text-[11px] transition">vs Tavern AI</button>
+                    <button type="button" id="bardice-tab-live" class="px-3 py-1 rounded-xl bg-transparent hover:bg-white/10 text-amber-300 font-bold text-[11px] transition">Live Tavern Table</button>
+                </div>
+
+                <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-black/55 border border-amber-400/25 text-xs">
+                    <label for="bardice-seats-select" class="text-[10px] uppercase font-bold text-stone-400">Patrons:</label>
+                    <select id="bardice-seats-select" class="bg-transparent text-amber-200 font-bold text-xs focus:outline-none cursor-pointer">
+                        <option value="2">2 (Showdown)</option>
+                        <option value="3">3 Patrons</option>
+                        <option value="4" selected>4 Patrons</option>
+                        <option value="5">5 Patrons</option>
+                        <option value="6">6 Patrons</option>
+                        <option value="7">7 Patrons</option>
+                        <option value="8">8 Patrons</option>
+                    </select>
+                    <button type="button" id="bardice-btn-add-seat" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 font-bold text-[10px] transition" title="Add another patron stool to the bar rail">+ Stool</button>
+                </div>
+
+                <div id="bardice-live-session-info" class="hidden flex items-center gap-1.5 sm:gap-2 px-3 py-1 rounded-2xl bg-amber-950/70 border border-amber-400/45 text-xs">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span id="bardice-live-code" class="font-mono text-amber-200 font-bold tracking-wider cursor-pointer hover:underline" title="Click to copy room code">BAR-XXXX</span>
+                    <button type="button" id="btn-bardice-copy-link" class="px-2 sm:px-2.5 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-[10px] flex items-center gap-1 transition shadow-sm" title="Copy full match invite link (Recommended)">
+                        <span class="material-symbols-rounded text-xs">link</span>
+                        <span>Copy Link</span>
+                    </button>
+                    <button type="button" id="btn-bardice-copy-code" class="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-400/30 font-bold text-[10px] flex items-center gap-1 transition" title="Copy room code only">
+                        <span class="material-symbols-rounded text-xs">content_copy</span>
+                        <span>Code</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right: New Game, Fullscreen, Rules, Chat & Close -->
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <button type="button" id="btn-bardice-new-game" data-arcade-new-game="bardice" class="p-2 rounded-full hover:bg-white/10 text-amber-300 transition" title="New Tavern Round" aria-label="New Tavern Round">
+                    <span class="material-symbols-rounded text-lg">restart_alt</span>
+                </button>
+                <button type="button" id="btn-bardice-fullscreen" class="p-2 rounded-full hover:bg-white/10 text-stone-300 transition" title="Toggle Fullscreen Tavern View" aria-label="Toggle Fullscreen">
+                    <span class="material-symbols-rounded text-lg">fullscreen</span>
+                </button>
+                <button type="button" id="btn-bardice-rules" class="p-2 rounded-full hover:bg-white/10 text-amber-300 transition" title="Wisconsin Bar Dice Rules &amp; Scoring Rank Table" aria-label="Wisconsin Bar Dice Rules">
+                    <span class="material-symbols-rounded text-lg">menu_book</span>
+                </button>
+                <button type="button" data-arcade-toggle-chat class="p-2 rounded-full hover:bg-white/10 text-sky-300 relative transition" title="Toggle Live Match Chat" aria-label="Toggle Live Match Chat">
+                    <span class="material-symbols-rounded text-lg">chat</span>
+                    <span class="arcade-chat-unread-badge hidden absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 border border-stone-900 shadow"></span>
+                </button>
+                <button type="button" id="btn-close-bardice-x" data-modal-close class="p-2 rounded-full hover:bg-white/10 text-stone-300 transition" title="Close Wisconsin Bar Dice" aria-label="Close Wisconsin Bar Dice">
+                    <span class="material-symbols-rounded text-lg">close</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Mahogany Bar Rail & Felt Arena -->
+        <main class="arcade-theater-main flex-1 w-full max-w-7xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-4 flex flex-col justify-between overflow-y-auto space-y-2.5 sm:space-y-4">
+            <!-- Bar Rail Patrons Strip & Round Pace Telemetry -->
+            <div class="p-2.5 sm:p-4 rounded-2xl bg-amber-950/45 border border-amber-500/35 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4 text-xs sm:text-sm backdrop-blur-sm shrink-0">
+                <div id="bardice-seats-track" class="arcade-seat-strip flex-1 flex flex-wrap items-center gap-2">
+                    <!-- Populated dynamically with patron stools, SAFE badges, Hammer indicator & banked rolls -->
+                </div>
+                <div class="flex flex-wrap items-center justify-between lg:justify-end gap-3 sm:gap-4 font-mono shrink-0 border-t lg:border-t-0 pt-2 lg:pt-0 border-white/10">
+                    <div>
+                        <span class="text-[10px] sm:text-xs uppercase font-bold text-stone-400">Stage:</span>
+                        <span id="bardice-stage-badge" class="font-bold text-amber-300 text-xs sm:text-sm ml-1">ELIMINATION • R1</span>
+                    </div>
+                    <div>
+                        <span class="text-[10px] sm:text-xs uppercase font-bold text-stone-400">Pace:</span>
+                        <span id="bardice-shake-limit-badge" class="font-bold text-emerald-300 text-xs sm:text-sm ml-1">≤ 3 Shakes</span>
+                    </div>
+                    <div>
+                        <span class="text-[10px] sm:text-xs uppercase font-bold text-stone-400">High:</span>
+                        <span id="bardice-high-to-beat" class="font-bold text-sky-300 text-xs sm:text-sm ml-1">Open Rail</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Grand Northwoods Tavern Rail & Dice Tray -->
+            <div class="arcade-felt-board rounded-3xl p-3.5 sm:p-7 border-2 border-amber-500/45 felt-bardice shadow-2xl flex-1 flex flex-col justify-between gap-4">
+                <!-- Top Info Row: Active Shaker & Quick Scoring Key -->
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="px-3 py-1.5 rounded-full bg-black/55 border border-amber-400/35 flex items-center gap-2">
+                        <span class="material-symbols-rounded text-amber-300 text-sm">sports_bar</span>
+                        <span id="bardice-active-turn-label" class="font-semibold text-amber-100">Your Turn • Shake 0 of 3</span>
+                    </div>
+                    <div class="text-[11px] text-stone-300 bg-black/45 border border-white/10 px-3 py-1 rounded-full hidden sm:block">
+                        <span class="text-amber-300 font-bold">Aces (1s) Wild</span> • Must hold ≥1 Ace to score/farm • <span class="font-mono text-emerald-300">56 &gt; 55..52 &gt; 46..42 &gt; 36..22 &gt; 0</span>
+                    </div>
+                </div>
+
+                <!-- Center Interactive Leather Dice Cup & 5-Dice Tray -->
+                <div class="flex flex-col md:flex-row items-center justify-center gap-5 sm:gap-8 my-auto py-2">
+                    <!-- Animated Leather Dice Cup -->
+                    <div class="relative flex flex-col items-center gap-2">
+                        <div id="bardice-cup-shockwave" class="pointer-events-none absolute inset-0 m-auto w-24 h-24 rounded-full border-2 border-amber-300/70 opacity-0"></div>
+                        <button type="button" id="bardice-leather-cup" class="leather-dice-cup relative w-24 h-28 sm:w-28 sm:h-32 rounded-t-2xl rounded-b-3xl border-2 border-amber-400/60 hover:border-amber-300 flex flex-col items-center justify-center gap-1 cursor-pointer transition active:scale-95" title="Click to Shake the Leather Dice Cup!">
+                            <span class="material-symbols-rounded text-3xl sm:text-4xl text-amber-200 drop-shadow">casino</span>
+                            <span class="font-cathedral text-[10px] sm:text-[11px] font-bold tracking-widest text-amber-100 uppercase">SHAKE CUP</span>
+                            <span id="bardice-cup-shake-counter" class="font-mono text-[10px] px-2 py-0.5 rounded-full bg-black/55 text-amber-300 border border-amber-400/30">0 / 3</span>
+                        </button>
+                    </div>
+
+                    <!-- 5 Interactive 3D-Beveled Tavern Dice -->
+                    <div class="flex flex-col items-center gap-3">
+                        <div id="bardice-dice-tray" class="flex flex-wrap items-center justify-center gap-2.5 sm:gap-4">
+                            <!-- Populated dynamically with 5 pip dice buttons -->
+                        </div>
+                        <div id="bardice-hand-eval-badge" class="px-4 py-1.5 rounded-full bg-black/65 border border-amber-400/45 text-amber-200 font-cathedral font-bold text-xs sm:text-sm tracking-wider shadow-md">
+                            Tap "Shake Leather Cup" to roll all 5 dice!
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Status Banner & Recent Tavern Chronicle -->
+                <div class="max-w-3xl mx-auto w-full space-y-2">
+                    <div id="bardice-status-banner" class="p-2.5 sm:p-3.5 rounded-2xl bg-black/70 border border-amber-400/45 text-center text-xs sm:text-base font-cathedral font-bold text-amber-100 tracking-wide shadow-lg">
+                        High Man steps out SAFE each round — don't be the last patron left ON THE HOOK!
+                    </div>
+                    <div id="bardice-history-log" class="max-h-20 overflow-y-auto rounded-xl bg-black/45 border border-white/10 px-3 py-1.5 text-[11px] text-stone-300 font-mono space-y-0.5 select-text">
+                        <!-- Recent shakes & tavern callouts -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Action Controls Dock -->
+            <div class="arcade-action-dock grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 shrink-0">
+                <button type="button" id="bardice-btn-shake" class="py-3 sm:py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-cathedral font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 shadow-lg transition active:scale-95">
+                    <span class="material-symbols-rounded text-base sm:text-lg">casino</span>
+                    <span id="bardice-btn-shake-label">Shake Cup (1/3)</span>
+                </button>
+                <button type="button" id="bardice-btn-autofarm" class="py-3 sm:py-3.5 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 shadow-lg transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+                    <span class="material-symbols-rounded text-base sm:text-lg">auto_fix_high</span>
+                    <span>Auto-Farm Aces</span>
+                </button>
+                <button type="button" id="bardice-btn-bank" class="py-3 sm:py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-stone-950 font-cathedral font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 shadow-lg transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+                    <span class="material-symbols-rounded text-base sm:text-lg">gavel</span>
+                    <span id="bardice-btn-bank-label">Call / Bank Hand</span>
+                </button>
+                <button type="button" id="bardice-btn-new" class="py-3 sm:py-3.5 rounded-2xl bg-purple-700 hover:bg-purple-600 text-white font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 shadow-lg transition active:scale-95">
+                    <span class="material-symbols-rounded text-base sm:text-lg">refresh</span>
+                    <span>New Tavern Round</span>
                 </button>
             </div>
         </main>

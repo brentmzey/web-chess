@@ -11,6 +11,13 @@ import {
 import { logger } from '../utils/logger';
 import { isDevMode } from '../utils/env';
 import { currentEpochMs } from '../utils/dateTime';
+import {
+  getChessTimerPreset,
+  normalizeChessGameMode,
+  normalizeChessTimerRule
+} from '../engine/chessClock';
+import { parseChessSessionRecord } from '../validation/chessSchemas';
+import type { ChessTimerRuleEnum } from '../types';
 import type { RealtimeEventHandler, RealtimeClientConfig } from './realtimeClient';
 import { PocketBaseMultiplexer } from './pocketbaseMultiplexer';
 
@@ -71,6 +78,7 @@ export class PocketBaseChessClient {
   private seenRecordIds: Set<string> = new Set();
   private eventHandlers: Map<string, Set<RealtimeEventHandler>> = new Map();
   private lastMovePly: number = -1;
+  private timeoutClaimed: boolean = false;
 
   constructor(private config: RealtimeClientConfig) {
     this.multiplexer = fromNullable(config.multiplexer).getOrElse(new PocketBaseMultiplexer());
@@ -238,6 +246,7 @@ export class PocketBaseChessClient {
     this.clientIdOpt = none();
     this.seenRecordIds.clear();
     this.lastMovePly = -1;
+    this.timeoutClaimed = false;
   }
 
   /**
@@ -403,6 +412,60 @@ export class PocketBaseChessClient {
     }, toError);
   }
 
+  /**
+   * Claims an authoritative clock flag/timeout for the active live match (idempotent per session).
+   */
+  public async claimTimeout(payload: {
+    flaggedColor: 'w' | 'b';
+    winner: 'w' | 'b' | 'draw';
+    reason: string;
+    whiteTimeMs: number;
+    blackTimeMs: number;
+  }): Promise<Result<{ success: boolean; eventSeq: number }, Error>> {
+    return tryCatchAsync(async () => {
+      if (this.timeoutClaimed) {
+        return { success: true, eventSeq: this.lastEventSeq };
+      }
+      this.timeoutClaimed = true;
+      const baseUrl = this.getBaseUrl();
+      const nextSeq = Math.max(currentEpochMs(), this.lastEventSeq + 1);
+      this.lastEventSeq = nextSeq;
+
+      await fetch(`${baseUrl}/api/collections/session_events/records`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session: this.config.sessionId,
+          event_type: 'game_over',
+          event_seq: nextSeq,
+          payload: {
+            status: 'timeout',
+            winner: payload.winner,
+            reason: payload.reason,
+            flaggedColor: payload.flaggedColor,
+            whiteTimeMs: payload.whiteTimeMs,
+            blackTimeMs: payload.blackTimeMs
+          }
+        })
+      });
+
+      await fetch(`${baseUrl}/api/collections/game_sessions/records/${this.config.sessionId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'completed',
+          termination_reason: payload.reason,
+          winner: payload.winner,
+          white_time_ms: payload.whiteTimeMs,
+          black_time_ms: payload.blackTimeMs,
+          turn_started_at_ms: 0
+        })
+      });
+
+      return { success: true, eventSeq: nextSeq };
+    }, toError);
+  }
+
   // --- Static REST helpers ---
 
   public static async createSession(
@@ -422,9 +485,16 @@ export class PocketBaseChessClient {
     participantId: string;
     token: string;
     assignedRole: 'white' | 'black';
+    timerRule: ChessTimerRuleEnum;
+    whiteTimeMs: number;
+    blackTimeMs: number;
+    turnStartedAtMs: number;
   }, Error>> {
     return tryCatchAsync(async () => {
       const url = (baseUrl || POCKETHOST_URL).replace(/\/+$/, '');
+      const normalizedMode = normalizeChessGameMode(options.mode || 'live');
+      const normalizedRule = normalizeChessTimerRule(options.timerRule);
+      const preset = getChessTimerPreset(normalizedRule);
 
       // Generate random 6-character sanctuary session code (e.g., SANCT-7K9P)
       const randomSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
@@ -448,9 +518,9 @@ export class PocketBaseChessClient {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           session_code: sessionCode,
-          mode: options.mode,
+          mode: normalizedMode,
           theme: options.theme,
-          timer_rule: options.timerRule,
+          timer_rule: normalizedRule,
           strict_mode: options.strictMode,
           do_not_delete: Boolean(options.doNotDelete),
           status: 'waiting',
@@ -459,6 +529,9 @@ export class PocketBaseChessClient {
           ply: 0,
           white_player_name: assignedRole === 'w' ? playerName : '',
           black_player_name: assignedRole === 'b' ? playerName : '',
+          white_time_ms: preset.initialMs,
+          black_time_ms: preset.initialMs,
+          turn_started_at_ms: 0,
           host_token_hash: hostTokenHash
         })
       });
@@ -490,7 +563,11 @@ export class PocketBaseChessClient {
         sessionCode,
         participantId: participantData.id,
         token: hostToken,
-        assignedRole: assignedRole === 'w' ? ('white' as const) : ('black' as const)
+        assignedRole: assignedRole === 'w' ? ('white' as const) : ('black' as const),
+        timerRule: normalizedRule,
+        whiteTimeMs: preset.initialMs,
+        blackTimeMs: preset.initialMs,
+        turnStartedAtMs: 0
       };
     }, toError);
   }
@@ -510,6 +587,16 @@ export class PocketBaseChessClient {
     assignedRole: 'white' | 'black' | 'spectator';
     fen: string;
     theme: string;
+    timerRule: ChessTimerRuleEnum;
+    strictMode: boolean;
+    whiteTimeMs: number;
+    blackTimeMs: number;
+    turnStartedAtMs: number;
+    ply: number;
+    currentTurn: 'w' | 'b';
+    status: string;
+    winner: string;
+    terminationReason: string;
   }, Error>> {
     return tryCatchAsync(async () => {
       const url = (baseUrl || POCKETHOST_URL).replace(/\/+$/, '');
@@ -613,14 +700,58 @@ export class PocketBaseChessClient {
         })
       });
 
+      const parsedSession = parseChessSessionRecord(session).match({
+        Ok: rec => rec,
+        Err: () => ({
+          id: sessionId,
+          session_code: code,
+          mode: normalizeChessGameMode(session.mode),
+          theme: String(session.theme || 'gothic-basilica'),
+          timer_rule: normalizeChessTimerRule(session.timer_rule),
+          strict_mode: Boolean(session.strict_mode),
+          do_not_delete: Boolean(session.do_not_delete),
+          status: String(session.status || 'in_progress'),
+          current_turn: (session.current_turn === 'b' ? 'b' : 'w') as 'w' | 'b',
+          fen: String(session.fen || ''),
+          ply: Number(session.ply) || 0,
+          white_player_name: whiteName,
+          black_player_name: blackName,
+          white_time_ms: Number(session.white_time_ms) || 0,
+          black_time_ms: Number(session.black_time_ms) || 0,
+          turn_started_at_ms: Number(session.turn_started_at_ms) || 0,
+          winner: String(session.winner || ''),
+          termination_reason: String(session.termination_reason || ''),
+          last_move_san: String(session.last_move_san || '')
+        })
+      });
+      const timerPreset = getChessTimerPreset(parsedSession.timer_rule);
+      const resolvedWhiteMs =
+        parsedSession.white_time_ms > 0 || parsedSession.ply > 0
+          ? parsedSession.white_time_ms
+          : timerPreset.initialMs;
+      const resolvedBlackMs =
+        parsedSession.black_time_ms > 0 || parsedSession.ply > 0
+          ? parsedSession.black_time_ms
+          : timerPreset.initialMs;
+
       return {
         sessionId,
         sessionCode: code,
         participantId: participantData.id,
         token: joinToken,
         assignedRole: role,
-        fen: String(session.fen),
-        theme: String(session.theme || 'gothic-basilica')
+        fen: parsedSession.fen,
+        theme: parsedSession.theme || 'gothic-basilica',
+        timerRule: parsedSession.timer_rule,
+        strictMode: parsedSession.strict_mode,
+        whiteTimeMs: resolvedWhiteMs,
+        blackTimeMs: resolvedBlackMs,
+        turnStartedAtMs: parsedSession.turn_started_at_ms,
+        ply: parsedSession.ply,
+        currentTurn: parsedSession.current_turn,
+        status: String(patchData.status || parsedSession.status || 'in_progress'),
+        winner: parsedSession.winner,
+        terminationReason: parsedSession.termination_reason
       };
     }, toError);
   }

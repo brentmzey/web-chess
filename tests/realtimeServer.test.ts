@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { SanctuaryRealtimeServer } from '../src/server/server';
 import { ArcadeGameEnum } from '../src/constants/gameEnums';
+import { currentEpochMs } from '../src/utils/dateTime';
 
 describe('SanctuaryRealtimeServer HTTP & SSE Endpoints', () => {
   let server: SanctuaryRealtimeServer;
@@ -410,5 +411,150 @@ describe('SanctuaryRealtimeServer HTTP & SSE Endpoints', () => {
     expect(resp.status).toBe(201);
     const body = (await resp.json()) as any;
     expect(body.message.txt_session_code).toBe('BJK-CHATTEST');
+  });
+
+  it('enforces competitive chess clocks, Fischer increments, and authoritative timeout claims over REST', async () => {
+    const createReq = new Request('http://localhost:3888/api/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'live',
+        timerRule: 'blitz_3_2',
+        creatorDisplayName: 'WhiteHost',
+        creatorRole: 'white'
+      })
+    });
+    const createResp = await server.handleRequest(createReq);
+    expect(createResp.status).toBe(201);
+    const hostAuth = (await createResp.json()) as any;
+    expect(hostAuth.session.timer_rule).toBe('blitz_3_2');
+    expect(hostAuth.session.white_time_remaining_ms).toBe(180_000);
+
+    const joinReq = new Request('http://localhost:3888/api/sessions/join', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionCode: hostAuth.session.session_code,
+        displayName: 'BlackGuest'
+      })
+    });
+    const guestAuth = (await (await server.handleRequest(joinReq)).json()) as any;
+
+    // Early timeout claim before Move 1 is rejected
+    const earlyPreMove = await server.handleRequest(
+      new Request(`http://localhost:3888/api/sessions/${hostAuth.session.id}/timeout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${hostAuth.token}` }
+      })
+    );
+    expect(earlyPreMove.status).toBe(400);
+
+    // Move 1 by White arms Black's clock
+    const m1Resp = await server.handleRequest(
+      new Request(`http://localhost:3888/api/sessions/${hostAuth.session.id}/moves`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${hostAuth.token}`
+        },
+        body: JSON.stringify({ sanOrUci: 'e4' })
+      })
+    );
+    expect(m1Resp.status).toBe(200);
+
+    // Early timeout claim while Black still has ~180s left is rejected
+    const prematureClaim = await server.handleRequest(
+      new Request(`http://localhost:3888/api/sessions/${hostAuth.session.id}/timeout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${hostAuth.token}` }
+      })
+    );
+    expect(prematureClaim.status).toBe(400);
+
+    // Move 2 by Black after 5s -> 180_000 - 5_000 + 2_000 = 177_000
+    server.repository.updateSessionBoard(
+      hostAuth.session.id,
+      'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
+      'b',
+      1,
+      180_000,
+      180_000,
+      currentEpochMs() - 5_000
+    );
+    const m2Resp = await server.handleRequest(
+      new Request(`http://localhost:3888/api/sessions/${hostAuth.session.id}/moves`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${guestAuth.token}`
+        },
+        body: JSON.stringify({ sanOrUci: 'e5' })
+      })
+    );
+    expect(m2Resp.status).toBe(200);
+    const afterM2 = server.repository.getSessionById(hostAuth.session.id).getOrThrow();
+    expect(afterM2.black_time_remaining_ms).toBeGreaterThan(176_500);
+    expect(afterM2.black_time_remaining_ms).toBeLessThanOrEqual(177_000);
+
+    // Backdate White's turn start past 180s and claim timeout via REST
+    server.repository.updateSessionBoard(
+      hostAuth.session.id,
+      afterM2.current_fen,
+      'w',
+      2,
+      180_000,
+      177_000,
+      currentEpochMs() - 200_000
+    );
+    const validClaim = await server.handleRequest(
+      new Request(`http://localhost:3888/api/sessions/${hostAuth.session.id}/timeout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${guestAuth.token}` }
+      })
+    );
+    expect(validClaim.status).toBe(200);
+    const claimedBody = (await validClaim.json()) as any;
+    expect(claimedBody.session.status).toBe('timeout');
+    expect(claimedBody.session.winner).toBe('b');
+    expect(claimedBody.session.white_time_remaining_ms).toBe(0);
+
+    // Also verify late submitMove rejection when turn clock already expired
+    const createRes2 = await server.handleRequest(
+      new Request('http://localhost:3888/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hostName: 'W2', hostColor: 'w', timerRule: 'bullet_1_0' })
+      })
+    );
+    const host2 = (await createRes2.json()) as any;
+    const joinRes2 = await server.handleRequest(
+      new Request('http://localhost:3888/api/sessions/join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionCode: host2.session.session_code, displayName: 'B2' })
+      })
+    );
+    const guest2 = (await joinRes2.json()) as any;
+    server.repository.updateSessionBoard(
+      host2.session.id,
+      'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
+      'b',
+      1,
+      60_000,
+      60_000,
+      currentEpochMs() - 75_000
+    );
+    const expiredMoveResp = await server.handleRequest(
+      new Request(`http://localhost:3888/api/sessions/${host2.session.id}/moves`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${guest2.token}`
+        },
+        body: JSON.stringify({ sanOrUci: 'e5' })
+      })
+    );
+    expect(expiredMoveResp.status).toBe(400);
+    expect(server.repository.getSessionById(host2.session.id).getOrThrow().status).toBe('timeout');
   });
 });

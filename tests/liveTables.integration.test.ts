@@ -11,6 +11,7 @@ import { SetEngine } from '../src/games/set/setEngine';
 import { CathedralPokerEngine } from '../src/games/poker/pokerEngine';
 import { BlackjackMultiSeatEngine } from '../src/games/blackjack/blackjackMultiSeatEngine';
 import { CathedralSolitaireEngine } from '../src/games/solitaire/solitaireEngine';
+import { WisconsinBarDiceEngine, type DieValue } from '../src/games/bardice/barDiceEngine';
 import { PokerActionEnum, PokerVariantEnum } from '../src/constants/gameEnums';
 
 /**
@@ -58,6 +59,7 @@ const idsUnder = (value: unknown,
 };
 
 const engines = (overrides: Partial<ArcadeIntentEngines>): ArcadeIntentEngines => ({
+  bardice: () => new WisconsinBarDiceEngine(4, 'Host'),
   uno: () => new CardinalUnoEngine('Host', 4),
   skipbo: () => new SkipBoEngine('Host', 'Bot', 15, undefined, 4),
   phase10: () => new Phase10Engine('Host', 'Bot', undefined, 4),
@@ -236,6 +238,52 @@ describe('Live tables: host ↔ guest over the wire, every game', () => {
     host.state.activeSeatTurn.filter(active => active === seat).map(() =>
       expect(applyArcadeIntent(handlers, owners, GUEST, 'bjk_stand', {}).getOrThrow()).toBe(true));
     expect(applyArcadeIntent(handlers, { '99': GUEST }, GUEST, 'bjk_hit', {}).getOrThrow()).toBe(false);
+  });
+
+  it('bardice: host and guest shake, farm Wild Aces, bank hands, and sync Option fields over JSON wire', () => {
+    const scripted: DieValue[] = [
+      // Host (Caller) shakes once: 1, 6, 6, 3, 2 (Three Sixes = 36) and calls pace = 2 shakes after 2nd shake
+      1, 6, 6, 3, 2,
+      5, 6, // 2nd shake for unheld dice -> 1, 6, 6, 5, 6 (Four Sixes = 46 in 2)
+      // Guest shakes once: 1, 5, 5, 2, 4 -> farms Aces + Fives -> shakes 2nd time: 1, 5
+      1, 5, 5, 2, 4,
+      1, 5
+    ];
+    let cursor = 0;
+    const roll = (): DieValue => scripted[cursor++ % scripted.length]!;
+
+    const host = new WisconsinBarDiceEngine(2, 'Host', roll);
+    const guest = new WisconsinBarDiceEngine(2, 'Host', roll);
+    host.claimSeatForHuman(1, 'Guest');
+    const owners: SeatOwners = { p1: HOST, p2: GUEST };
+    const handlers = createArcadeIntentHandlers(engines({ bardice: () => host }));
+
+    // Guest cannot shake during Host's Caller turn
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'bar_shake', {}).getOrThrow()).toBe(false);
+
+    // Host shakes, auto-farms Aces + Sixes, shakes 2nd time, and banks (locks pace = 2 shakes)
+    expect(host.shakeCup().isSuccess()).toBe(true);
+    expect(host.autoFarmBestDice().isSuccess()).toBe(true);
+    expect(host.shakeCup().isSuccess()).toBe(true);
+    expect(host.bankHand().isSuccess()).toBe(true);
+    expect(host.state.roundShakeLimit).toBe(2);
+    expect(host.state.currentTurnIndex).toBe(1);
+
+    // Guest shakes, toggles die hold, auto-farms Aces, shakes 2nd time, and banks via intents
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'bar_shake', {}).getOrThrow()).toBe(true);
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'bar_toggle_hold', { dieIndex: 0 }).getOrThrow()).toBe(true);
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'bar_auto_farm', {}).getOrThrow()).toBe(true);
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'bar_shake', {}).getOrThrow()).toBe(true);
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'bar_bank', {}).getOrThrow()).toBe(true);
+
+    // Guest rolled Five Fives (55 in 2) vs Host's Four Sixes (46 in 2) -> Guest wins Showdown Leg 1!
+    expect(host.state.players[1]!.showdownLegsWon).toBe(1);
+
+    // Sync full snapshot over JSON wire and confirm Option fields revive intact on Guest
+    const wireSnap = wire(exportTableSnapshot(host, { owners, game: 'bardice' }));
+    expect(importTableSnapshot(guest, wireSnap).isSuccess()).toBe(true);
+    expect(guest.state.players[1]!.showdownLegsWon).toBe(1);
+    expect(guest.state.lastCompletedTurn.isSome()).toBe(true);
   });
 
   it('solitaire: spectators mirror the player board exactly and cannot change it', () => {

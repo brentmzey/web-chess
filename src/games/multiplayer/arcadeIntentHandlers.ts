@@ -8,6 +8,7 @@ import type { Phase10Engine } from '../phase10/phase10Engine';
 import type { CardinalUnoEngine } from '../uno/unoEngine';
 import type { AvalonEngine } from '../avalon/avalonEngine';
 import type { SetEngine } from '../set/setEngine';
+import type { WisconsinBarDiceEngine } from '../bardice/barDiceEngine';
 import {
   parseArcadeIntent,
   type ArcadeIntent,
@@ -27,6 +28,7 @@ export interface ArcadeIntentEngines {
   readonly blackjack: () => BlackjackMultiSeatEngine;
   readonly avalon: () => AvalonEngine;
   readonly set: () => SetEngine;
+  readonly bardice: () => WisconsinBarDiceEngine;
   readonly ensureBjkBettingStage: () => void;
   readonly castAvalonBotQuestCards: () => void;
 }
@@ -88,7 +90,19 @@ export const createArcadeIntentHandlers = (e: ArcadeIntentEngines): ArcadeIntent
     const indices = p.cardIds.map(id => e.set().state.tableCards.findIndex(card => card.id === id));
     return indices.every(i => i >= 0) &&
       e.set().claimSet(seat, [indices[0]!, indices[1]!, indices[2]!]).isSuccess();
-  }
+  },
+  bar_shake: (_p, seat) =>
+    playerTurnIs(e.bardice().state.players, e.bardice().state.currentTurnIndex, seat) &&
+    e.bardice().shakeCup().isSuccess(),
+  bar_toggle_hold: (p, seat) =>
+    playerTurnIs(e.bardice().state.players, e.bardice().state.currentTurnIndex, seat) &&
+    e.bardice().toggleDieHold(p.dieIndex).isSuccess(),
+  bar_auto_farm: (_p, seat) =>
+    playerTurnIs(e.bardice().state.players, e.bardice().state.currentTurnIndex, seat) &&
+    e.bardice().autoFarmBestDice().isSuccess(),
+  bar_bank: (_p, seat) =>
+    playerTurnIs(e.bardice().state.players, e.bardice().state.currentTurnIndex, seat) &&
+    e.bardice().bankHand().isSuccess()
 });
 
 /**

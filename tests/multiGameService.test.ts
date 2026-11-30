@@ -253,7 +253,34 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     expect(histCount.count).toBe(1);
   });
 
-  it('prunes all stale 3+ day old sessions across all 8 arcade games while strictly preserving do_not_delete = 1 and fresh games', () => {
+  it('manages Wisconsin Bar Dice sessions, seats, moves, events, snapshots, and history partitions', () => {
+    const db = initDb();
+    const service = new MultiGameService(db);
+
+    const barRes = service.createBarDiceSession('BAR-ALPHA', false);
+    expect(barRes.isSuccess()).toBe(true);
+    const sessionId = barRes.getOrThrow();
+
+    expect(service.registerBarDiceSeat(sessionId, 1, 'usr_p1', 'Alice', false).isSuccess()).toBe(true);
+    expect(service.registerBarDiceSeat(sessionId, 2, 'bot_p2', 'Gus Bot', true).isSuccess()).toBe(true);
+
+    expect(service.recordBarDiceMove(sessionId, 1, 'usr_p1', 'shake', '[1,6,6,6,2]', 46, 1).isSuccess()).toBe(true);
+    expect(service.recordBarDiceEvent(sessionId, 1, 'high_man_safe', '{"playerId":"usr_p1"}').isSuccess()).toBe(true);
+
+    expect(service.archiveBarDiceSnapshot('BAR-ALPHA', 'Gus Bot', 3, true, '{"winner":"Alice"}').isSuccess()).toBe(true);
+    expect(service.archiveBarDiceSnapshot('BAR-BETA', 'Sven Bot', 2, false, '{}').isSuccess()).toBe(true);
+
+    const migrateRes = service.migrateBarDiceSnapshotsToHistory();
+    expect(migrateRes.isSuccess()).toBe(true);
+    expect(migrateRes.getOrThrow()).toBe(2);
+
+    const histCount = db.query('SELECT COUNT(*) as count FROM tbl_archived_bar_snapshots_history').get() as {
+      count: number;
+    };
+    expect(histCount.count).toBe(2);
+  });
+
+  it('prunes all stale 3+ day old sessions across all 9 arcade DB tables while strictly preserving do_not_delete = 1 and fresh games', () => {
     const db = initDb();
     const service = new MultiGameService(db);
     const now = Date.now();
@@ -261,6 +288,8 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     const oneDayAgo = now - 1 * 86_400_000;
 
     // Create 1 stale unpinned, 1 stale pinned (do_not_delete=true), and 1 fresh unpinned for each game
+    service.createBarDiceSession('BAR-STALE', false);
+    service.createBarDiceSession('BAR-PINNED', true);
     service.createBlackjackSession('BJK-STALE', 10, 500, false);
     service.createBlackjackSession('BJK-PINNED', 10, 500, true);
     service.createBlackjackSession('BJK-FRESH', 10, 500, false);
@@ -279,6 +308,7 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
 
     // Backdate the STALE and PINNED sessions to 4 days ago, and FRESH to 1 day ago
     const tables = [
+      'tbl_bar_sessions',
       'tbl_bjk_sessions',
       'tbl_res_sessions',
       'tbl_uno_sessions',
@@ -297,8 +327,9 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     expect(pruneRes.isSuccess()).toBe(true);
     const report = pruneRes.getOrThrow();
 
-    // Exactly 8 stale unpinned sessions (1 per game) should be pruned
-    expect(report.totalPruned).toBe(8);
+    // Exactly 9 stale unpinned sessions (1 per game) should be pruned
+    expect(report.totalPruned).toBe(9);
+    expect(report.prunedByGame.bardice).toEqual(['BAR-STALE']);
     expect(report.prunedByGame.blackjack).toEqual(['BJK-STALE']);
     expect(report.prunedByGame.avalon).toEqual(['AVALON-STALE']);
     expect(report.prunedByGame.uno).toEqual(['UNO-STALE']);
@@ -512,6 +543,15 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
 
     const solMigRes = service.migrateSolitaireSnapshotsToHistory();
     expect(solMigRes.isFailure()).toBe(true);
+
+    // 12B. Wisconsin Bar Dice failure
+    const barFailRes = service.createBarDiceSession('BAR-FAIL');
+    expect(barFailRes.isFailure()).toBe(true);
+    expect(service.registerBarDiceSeat('invalid-bar', 1, 'usr_1', 'Patron', false).isFailure()).toBe(true);
+    expect(service.recordBarDiceMove('invalid-bar', 1, 'usr_1', 'shake', '[]', 0, 1).isFailure()).toBe(true);
+    expect(service.recordBarDiceEvent('invalid-bar', 1, 'evt', '{}').isFailure()).toBe(true);
+    expect(service.archiveBarDiceSnapshot('BAR-FAIL', 'Loser', 2, false, '{}').isFailure()).toBe(true);
+    expect(service.migrateBarDiceSnapshotsToHistory().isFailure()).toBe(true);
 
     // 13. Pruner failure
     const pruneRes = service.pruneAllStaleArcadeGames(3);

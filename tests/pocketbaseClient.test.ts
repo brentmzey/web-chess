@@ -728,4 +728,89 @@ describe('PocketBaseChessClient Realtime Adapter & PocketHost Connectivity', () 
     client.disconnect();
     setDevModeOverride(none());
   });
+
+  it('seeds timed clocks on createSession, hydrates timer fields on joinSession, and claims timeout idempotently', async () => {
+    const requests: Array<{ url: string; method: string; body: any }> = [];
+    globalThis.fetch = mock(async (url: any, init?: any) => {
+      const u = String(url);
+      const method = init?.method || 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      requests.push({ url: u, method, body });
+      if (u.includes('filter=')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 'sess-timed',
+                session_code: 'SANCT-BLTZ',
+                mode: 'live',
+                theme: 'gothic-basilica',
+                timer_rule: 'blitz_3_2',
+                strict_mode: true,
+                white_player_name: 'Host',
+                black_player_name: '',
+                white_time_ms: 180_000,
+                black_time_ms: 175_000,
+                turn_started_at_ms: 50_000,
+                ply: 1,
+                current_turn: 'b',
+                status: 'in_progress',
+                fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ id: 'rec-id' }), { status: 200 });
+    }) as any;
+
+    const created = await PocketBaseChessClient.createSession('', {
+      mode: 'live',
+      theme: 'gothic-basilica',
+      timerRule: 'blitz_3_2',
+      strictMode: true,
+      role: 'w'
+    });
+    expect(created.isSuccess()).toBe(true);
+    expect(created.getOrThrow().timerRule).toBe('blitz_3_2' as any);
+    expect(created.getOrThrow().whiteTimeMs).toBe(180_000);
+    expect(requests[0]!.body.white_time_ms).toBe(180_000);
+
+    const joined = await PocketBaseChessClient.joinSession('', {
+      sessionCode: 'SANCT-BLTZ',
+      displayName: 'Guest'
+    });
+    expect(joined.isSuccess()).toBe(true);
+    expect(joined.getOrThrow().timerRule).toBe('blitz_3_2' as any);
+    expect(joined.getOrThrow().strictMode).toBe(true);
+    expect(joined.getOrThrow().blackTimeMs).toBe(175_000);
+
+    const client = new PocketBaseChessClient({
+      sessionId: 'sess-timed',
+      participantId: 'part-1',
+      token: 'tok-1'
+    });
+    const beforeCount = requests.length;
+    const claim1 = await client.claimTimeout({
+      flaggedColor: 'b',
+      winner: 'w',
+      reason: 'timeout',
+      whiteTimeMs: 180_000,
+      blackTimeMs: 0
+    });
+    expect(claim1.isSuccess()).toBe(true);
+    expect(requests.length).toBe(beforeCount + 2);
+
+    // Second claim is idempotent (0 extra network calls)
+    const claim2 = await client.claimTimeout({
+      flaggedColor: 'b',
+      winner: 'w',
+      reason: 'timeout',
+      whiteTimeMs: 180_000,
+      blackTimeMs: 0
+    });
+    expect(claim2.isSuccess()).toBe(true);
+    expect(requests.length).toBe(beforeCount + 2);
+  });
 });

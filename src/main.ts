@@ -14,6 +14,26 @@ import {
   type MatchSettingsSnapshot
 } from './constants/board';
 import { computeMinimaxMove } from './engine/ai';
+import {
+  applyMoveToClock,
+  claimClockTimeout,
+  createChessClock,
+  deserializeChessClock,
+  evaluateTimeoutResult,
+  freezeChessClock,
+  getChessTimerPreset,
+  hydrateClockFromRemoteSession,
+  normalizeChessTimerRule,
+  sampleChessClock,
+  serializeChessClock,
+  undoClockTurn,
+  type ChessClockSnapshot
+} from './engine/chessClock';
+import {
+  parseChessGameOverPayload,
+  parseChessMoveMadePayload,
+  parseChessSessionRecord
+} from './validation/chessSchemas';
 import { indicesToSquare, squareToWorld, worldToSquare, plyFromFen } from './engine/coordinates';
 import { checkGeminiNanoStatus, computeGeminiNanoAIMove } from './engine/geminiNanoAI';
 import { computeMicroNeuralAIMove } from './engine/neuralAI';
@@ -44,6 +64,7 @@ import {
 import { chessStore, INITIAL_BOARD_FEN } from './store/chessStore';
 import {
   ChessThemeEnum,
+  ChessTimerRuleEnum,
   DeviceTierEnum,
   GameModeEnum,
   OpponentDifficultyEnum,
@@ -113,6 +134,18 @@ import {
   CathedralSolitaireEngine,
   FOUNDATION_SLOT_COUNT
 } from './games/solitaire/solitaireEngine';
+import {
+  WisconsinBarDiceEngine,
+  evaluateBarDiceHand,
+  MAX_BAR_DICE_SHAKES,
+  type DieValue
+} from './games/bardice/barDiceEngine';
+import {
+  animateDieFarmToggle,
+  animateLeatherCupSlam,
+  animateRolledDiceElements,
+  animateTavernBannerPop
+} from './games/bardice/barDiceAnimator';
 import { DEFAULT_CHAT_RATE_LIMIT_MS, LiveChatClient } from './realtime/liveChatClient';
 import { ArcadeRealtimeClient, POCKETHOST_URL, type ArcadeConnectionStatus, type PrivateSeatState } from './realtime/arcadeRealtimeClient';
 import { PocketBaseMultiplexer } from './realtime/pocketbaseMultiplexer';
@@ -136,6 +169,8 @@ import { generateUuidV4 } from './utils/uuid';
 import { currentEpochMs } from './utils/dateTime';
 import {
   ArcadeGameEnum,
+  BarDicePlayerStatusEnum,
+  BarDiceStageEnum,
   CardSuitEnum,
   SystemControlKeyEnum,
   GameCodePrefixEnum,
@@ -258,6 +293,20 @@ function main(): void {
   let currentMode: GameMode = GameModeEnum.Minimax;
   let currentDifficulty: OpponentDifficulty = OpponentDifficultyEnum.Balanced;
   let currentTheme: ChessTheme = ChessThemeEnum.GothicBasilica;
+  let currentTimerRule: ChessTimerRuleEnum = normalizeChessTimerRule(
+    globalConfigClient.getSystemControlValue<string>(
+      SystemControlKeyEnum.ChessDefaultTimerRule,
+      ChessTimerRuleEnum.None
+    )
+  );
+  let pendingTimerRule: ChessTimerRuleEnum = currentTimerRule;
+  let chessClock: ChessClockSnapshot = createChessClock(currentTimerRule);
+  let customGameOverOutcome: Option<{
+    readonly reason: string;
+    readonly winner?: string;
+    readonly flaggedColor?: PieceColor;
+  }> = none();
+  let clockIntervalHandle: Option<ReturnType<typeof setInterval>> = none();
   let allowUndo = true;
   let pendingAllowUndo = true;
   let modalOpenedFromReset = false;
@@ -265,7 +314,8 @@ function main(): void {
   let settingsSnapshotOnOpen: MatchSettingsSnapshot = {
     mode: currentMode,
     difficulty: currentDifficulty,
-    allowUndo
+    allowUndo,
+    timerRule: currentTimerRule
   };
   let persistenceEnabled = true;
   let useActionCam = true;
@@ -282,14 +332,20 @@ function main(): void {
   const displaySettings = getDisplaySettings();
   applyDisplaySettings(displaySettings, renderer, hemiLight, boardKeyLight, container);
 
+  const isMatchConcluded = (): boolean =>
+    chess.game_over() || customGameOverOutcome.isSome() || chessClock.flaggedColor.isSome();
+
   async function persistCurrentSession(): Promise<void> {
     if (!persistenceEnabled) return;
+    const isSoloMode = currentMode !== GameModeEnum.Live;
     chessStore.setState({
       fen: chess.fen(),
       history: [...chess.history()],
       mode: currentMode as GameModeEnum,
       difficulty: currentDifficulty as OpponentDifficultyEnum,
       allowUndo,
+      timerRule: currentTimerRule,
+      clockState: serializeChessClock(chessClock, isSoloMode, currentEpochMs()),
       theme: currentTheme as ChessThemeEnum,
       contrast: displaySettings.contrast,
       brightness: displaySettings.brightness,
@@ -347,11 +403,14 @@ function main(): void {
     const modeCfg = getGameModeConfig(currentMode);
     const diffCfg = getDifficultyProfile(currentDifficulty);
     const themeCfg = getThemeConfig(currentTheme);
-    const inProgress = chess.history().length > 0;
+    const inProgress = chess.history().length > 0 || plyFromFen(chess.fen()) > 0;
+    const activeTimerRuleForSettings = inProgress ? pendingTimerRule : currentTimerRule;
+    const timerPreset = getChessTimerPreset(activeTimerRuleForSettings);
     const currentSnapshot: MatchSettingsSnapshot = {
       mode: currentMode,
       difficulty: currentDifficulty,
-      allowUndo: pendingAllowUndo
+      allowUndo: pendingAllowUndo,
+      timerRule: activeTimerRuleForSettings
     };
     const settingsAction = resolveSettingsApplyAction(
       inProgress,
@@ -553,6 +612,51 @@ function main(): void {
       descEl.textContent = themeCfg.description;
     });
 
+    // Pre-game competitive chess timer preset buttons & badges
+    document.querySelectorAll('.timer-select-btn').forEach(btn => {
+      const btnRule = normalizeChessTimerRule(btn.getAttribute('data-timer-select'));
+      const isSelected = btnRule === activeTimerRuleForSettings;
+      matchBool(isLiveActive, {
+        true: () => {
+          btn.classList.toggle('border-sky-400/80', isSelected);
+          btn.classList.toggle('bg-sky-400/20', isSelected);
+          btn.classList.toggle('border-white/10', !isSelected);
+          btn.classList.toggle('opacity-40', !isSelected);
+          btn.classList.toggle('cursor-not-allowed', !isSelected);
+          (btn as HTMLButtonElement).disabled = !isSelected;
+        },
+        false: () => {
+          btn.classList.remove('opacity-40', 'cursor-not-allowed', 'border-sky-400/80', 'bg-sky-400/20');
+          (btn as HTMLButtonElement).disabled = false;
+          btn.classList.toggle('border-amber-400/70', isSelected);
+          btn.classList.toggle('bg-amber-400/15', isSelected);
+          btn.classList.toggle('border-white/10', !isSelected);
+        }
+      });
+    });
+
+    fromNullable(document.getElementById('pregame-timer-badge')).map(badge => {
+      badge.textContent = timerPreset.shortBadge;
+      badge.className =
+        activeTimerRuleForSettings === ChessTimerRuleEnum.None
+          ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-500/25 text-stone-200 border border-white/15'
+          : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-400/35';
+    });
+
+    fromNullable(document.getElementById('pregame-timer-desc')).map(descEl => {
+      descEl.textContent = timerPreset.description;
+    });
+
+    fromNullable(document.getElementById('timer-locked-inprogress-note')).map(note => {
+      note.classList.toggle('hidden', !inProgress || isLiveActive);
+    });
+
+    fromNullable(document.getElementById('live-host-timer') as HTMLSelectElement | null).map(sel => {
+      if (!isLiveActive && sel.value !== activeTimerRuleForSettings) {
+        sel.value = activeTimerRuleForSettings;
+      }
+    });
+
     // Pre-game Allow Undo checkbox & badge
     const activeUndoSetting = matchBool(inProgress, {
       true: () => pendingAllowUndo,
@@ -624,6 +728,86 @@ function main(): void {
               currentDifficulty,
               allowUndo,
               currentMode === GameModeEnum.Live ? liveUserRole : undefined);
+    syncChessClockTicker();
+  }
+
+  function handleLocalClockFlag(frozenClock: ChessClockSnapshot): void {
+    chessClock = frozenClock;
+    clockIntervalHandle.map(handle => clearInterval(handle));
+    clockIntervalHandle = none();
+
+    const flaggedSide = frozenClock.flaggedColor.getOrElse(PieceColorEnum.White);
+    const timeoutOutcome = evaluateTimeoutResult(chess, flaggedSide);
+    customGameOverOutcome = some({
+      reason: timeoutOutcome.reason,
+      winner: timeoutOutcome.winner,
+      flaggedColor: timeoutOutcome.flaggedColor
+    });
+
+    const activePreset = getChessTimerPreset(currentTimerRule);
+    ui.updateChessClock(sampleChessClock(chessClock, currentEpochMs()), activePreset.shortBadge);
+    soundFX.playCathedralOrganAndBell();
+    triggerGameOverUI();
+    void persistCurrentSession();
+
+    if (
+      currentMode === GameModeEnum.Live &&
+      activeRealtimeClient &&
+      liveUserRole !== 'spectator'
+    ) {
+      void activeRealtimeClient.claimTimeout({
+        flaggedColor: timeoutOutcome.flaggedColor,
+        winner: timeoutOutcome.winner,
+        reason: timeoutOutcome.reason,
+        whiteTimeMs: chessClock.whiteTimeMs,
+        blackTimeMs: chessClock.blackTimeMs
+      });
+    }
+  }
+
+  function syncChessClockTicker(): void {
+    const nowMs = currentEpochMs();
+    const activePreset = getChessTimerPreset(currentTimerRule);
+    const sample = sampleChessClock(chessClock, nowMs);
+    ui.updateChessClock(sample, activePreset.shortBadge);
+
+    if (chessClock.enabled && !customGameOverOutcome.isSome() && !chess.game_over()) {
+      const immediateTimeout = claimClockTimeout(chessClock, nowMs);
+      if (immediateTimeout.isSome()) {
+        immediateTimeout.map(frozen => handleLocalClockFlag(frozen));
+        return;
+      }
+    }
+
+    const shouldTick =
+      chessClock.enabled &&
+      chessClock.runningColor.isSome() &&
+      !isMatchConcluded();
+
+    if (!shouldTick) {
+      clockIntervalHandle.map(handle => clearInterval(handle));
+      clockIntervalHandle = none();
+      return;
+    }
+
+    if (clockIntervalHandle.isNone()) {
+      const interval = setInterval(() => {
+        if (!chessClock.enabled || isMatchConcluded()) {
+          clockIntervalHandle.map(h => clearInterval(h));
+          clockIntervalHandle = none();
+          return;
+        }
+        const tickNow = currentEpochMs();
+        const tickPreset = getChessTimerPreset(currentTimerRule);
+        const tickSample = sampleChessClock(chessClock, tickNow);
+        ui.updateChessClock(tickSample, tickPreset.shortBadge);
+
+        claimClockTimeout(chessClock, tickNow).map(frozen => {
+          handleLocalClockFlag(frozen);
+        });
+      }, 100);
+      clockIntervalHandle = some(interval);
+    }
   }
 
 
@@ -826,11 +1010,20 @@ function main(): void {
   function triggerGameOverUI(): void {
     const isLive = currentMode === GameModeEnum.Live;
     const sessionCode = chessStore.getState().liveSession?.sessionCode;
-    ui.showGameOver(chess, isLive, sessionCode);
+    const outcome = customGameOverOutcome.fold<
+      { readonly reason: string; readonly winner?: string; readonly flaggedColor?: PieceColor } | undefined
+    >(() => undefined, o => o);
+    ui.showGameOver(chess, isLive, sessionCode, outcome);
   }
 
   function triggerTurnOrAI(): void {
+    if (customGameOverOutcome.isSome() || chessClock.flaggedColor.isSome()) {
+      syncChessClockTicker();
+      return;
+    }
     if (chess.game_over()) {
+      chessClock = freezeChessClock(chessClock, currentEpochMs());
+      syncChessClockTicker();
       soundFX.playCathedralOrganAndBell();
       triggerGameOverUI();
       return;
@@ -843,6 +1036,7 @@ function main(): void {
       !isAnimating
     ) {
       setTimeout(async () => {
+        if (isMatchConcluded()) return;
         const aiMove = await match(currentMode as GameModeEnum, {
           [GameModeEnum.PassAndPlay]: async () => null,
           [GameModeEnum.Live]: async () => null,
@@ -868,17 +1062,41 @@ function main(): void {
           }
         });
 
+        if (isMatchConcluded()) return;
+
         fromNullable(aiMove)
-          .map(move => chess.move(move))
+          .map(move => {
+            const transition = applyMoveToClock(
+              chessClock,
+              PieceColorEnum.Black,
+              false,
+              currentEpochMs()
+            );
+            if (transition.flagged) {
+              handleLocalClockFlag(transition.clock);
+              return null;
+            }
+            const executed = chess.move(move);
+            if (!executed) {
+              return null;
+            }
+            chessClock = chess.game_over()
+              ? freezeChessClock(transition.clock, currentEpochMs())
+              : transition.clock;
+            return executed;
+          })
           .filter(executed => executed !== null)
           .map(executed => {
             selectedSquare = null;
             legalMovesForSelected = [];
             updateHighlights();
+            syncChessClockTicker();
             void persistCurrentSession();
             animateChessMove(executed!, () => {
               if (chess.in_check()) soundFX.playCathedralOrganAndBell();
               if (chess.game_over()) {
+                chessClock = freezeChessClock(chessClock, currentEpochMs());
+                syncChessClockTicker();
                 triggerGameOverUI();
               } else {
                 syncAllControlsUI();
@@ -897,12 +1115,31 @@ function main(): void {
     } | string,
     isRemote: boolean = false
   ): void {
+    if (isMatchConcluded()) return;
     const executed = chess.move(moveAttempt);
     if (!executed) return;
+
+    let timeSpentMs = 0;
+    if (!isRemote) {
+      const transition = applyMoveToClock(
+        chessClock,
+        executed.color as PieceColor,
+        chess.game_over(),
+        currentEpochMs()
+      );
+      if (transition.flagged) {
+        chess.undo();
+        handleLocalClockFlag(transition.clock);
+        return;
+      }
+      chessClock = transition.clock;
+      timeSpentMs = transition.timeSpentMs;
+    }
 
     selectedSquare = null;
     legalMovesForSelected = [];
     updateHighlights();
+    syncChessClockTicker();
     void persistCurrentSession();
 
     if (!isRemote && currentMode === GameModeEnum.Live && activeRealtimeClient) {
@@ -916,7 +1153,8 @@ function main(): void {
         fenAfter: chess.fen(),
         capturedPiece: executed.captured,
         isCheck: chess.in_check(),
-        isCheckmate: chess.in_checkmate()
+        isCheckmate: chess.in_checkmate(),
+        timeSpentMs
       });
     }
 
@@ -987,7 +1225,7 @@ function main(): void {
   });
 
   function handleBoardClick(clientX: number, clientY: number): void {
-    if (isAnimating || chess.game_over()) return;
+    if (isAnimating || isMatchConcluded()) return;
     if (currentMode === GameModeEnum.Live) {
       const myTurn = liveUserRole === 'white' ? PieceColorEnum.White : (liveUserRole === 'black' ? PieceColorEnum.Black : null);
       if (!myTurn || chess.turn() !== myTurn) {
@@ -1225,19 +1463,27 @@ function main(): void {
     ui.showTemporaryBanner(`Theme: ${themeCfg.label} (${themeCfg.badge})`, 2200);
   }
 
-  // Bottom Bar Event Listeners
+  // Bottom Bar & HUD Clock Event Listeners
+  const openGameSettingsModal = (fromReset: boolean): void => {
+    modalOpenedFromReset = fromReset;
+    pendingAllowUndo = allowUndo;
+    pendingTimerRule = currentTimerRule;
+    settingsSnapshotOnOpen = {
+      mode: currentMode,
+      difficulty: currentDifficulty,
+      allowUndo,
+      timerRule: currentTimerRule
+    };
+    syncAllControlsUI();
+    ui.showPreGameModal();
+  };
+
   fromNullable(document.getElementById('btn-setup')).map(btn =>
-    btn.addEventListener('click', () => {
-      modalOpenedFromReset = false;
-      pendingAllowUndo = allowUndo;
-      settingsSnapshotOnOpen = {
-        mode: currentMode,
-        difficulty: currentDifficulty,
-        allowUndo
-      };
-      syncAllControlsUI();
-      ui.showPreGameModal();
-    })
+    btn.addEventListener('click', () => openGameSettingsModal(false))
+  );
+
+  fromNullable(document.getElementById('btn-clock-preset')).map(btn =>
+    btn.addEventListener('click', () => openGameSettingsModal(false))
   );
 
   fromNullable(document.getElementById('close-pregame-btn')).map(btn =>
@@ -1250,13 +1496,18 @@ function main(): void {
   fromNullable(document.getElementById('resume-rite-btn')).map(btn =>
     btn.addEventListener('click', () => {
       modalOpenedFromReset = false;
-      if (chess.history().length === 0) {
+      if (chess.history().length === 0 && plyFromFen(chess.fen()) === 0) {
         allowUndo = pendingAllowUndo;
+        if (currentMode !== GameModeEnum.Live && currentTimerRule !== pendingTimerRule) {
+          currentTimerRule = pendingTimerRule;
+          chessClock = createChessClock(currentTimerRule);
+        }
       }
       settingsSnapshotOnOpen = {
         mode: currentMode,
         difficulty: currentDifficulty,
-        allowUndo
+        allowUndo,
+        timerRule: currentTimerRule
       };
       syncAllControlsUI();
       void persistCurrentSession();
@@ -1266,11 +1517,12 @@ function main(): void {
   );
 
   function startNewGame(): void {
-    const inProgress = chess.history().length > 0;
+    const inProgress = chess.history().length > 0 || plyFromFen(chess.fen()) > 0;
     const currentSnapshot: MatchSettingsSnapshot = {
       mode: currentMode,
       difficulty: currentDifficulty,
-      allowUndo: pendingAllowUndo
+      allowUndo: pendingAllowUndo,
+      timerRule: pendingTimerRule
     };
     const settingsAction = resolveSettingsApplyAction(
       inProgress,
@@ -1290,18 +1542,23 @@ function main(): void {
         if (window.location.search) {
           window.history.replaceState(null, '', window.location.pathname);
         }
+        currentTimerRule = pendingTimerRule;
       }
       chess.reset();
       allowUndo = pendingAllowUndo;
+      customGameOverOutcome = none();
+      chessClock = createChessClock(currentTimerRule);
       matchStarted = true;
       settingsSnapshotOnOpen = {
         mode: currentMode,
         difficulty: currentDifficulty,
-        allowUndo
+        allowUndo,
+        timerRule: currentTimerRule
       };
       logger.info('Started new Chess Match', {
         mode: currentMode,
         difficulty: currentDifficulty,
+        timerRule: currentTimerRule,
         allowUndo,
         persistenceEnabled,
         deviceTier: deviceProfile.tier
@@ -1371,6 +1628,31 @@ function main(): void {
           selectTheme(themeAttr);
         }
       );
+    });
+  });
+
+  // Pre-Game Modal Competitive Chess Timer Preset Buttons
+  document.querySelectorAll('.timer-select-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (currentMode === GameModeEnum.Live) {
+        ui.showTemporaryBanner(
+          'Live Match active: Time Control is locked to the hosted session configuration.',
+          2800
+        );
+        return;
+      }
+      const nextRule = normalizeChessTimerRule(btn.getAttribute('data-timer-select'));
+      pendingTimerRule = nextRule;
+      if (chess.history().length === 0 && plyFromFen(chess.fen()) === 0) {
+        currentTimerRule = nextRule;
+        customGameOverOutcome = none();
+        chessClock = createChessClock(currentTimerRule);
+        void persistCurrentSession();
+      }
+      const preset = getChessTimerPreset(nextRule);
+      soundFX.playSelect();
+      syncAllControlsUI();
+      ui.showTemporaryBanner(`Time Control: ${preset.label}`, 2000);
     });
   });
 
@@ -1480,12 +1762,22 @@ function main(): void {
         });
         allowUndo = true;
         pendingAllowUndo = true;
+        currentTimerRule = normalizeChessTimerRule(
+          globalConfigClient.getSystemControlValue<string>(
+            SystemControlKeyEnum.ChessDefaultTimerRule,
+            ChessTimerRuleEnum.None
+          )
+        );
+        pendingTimerRule = currentTimerRule;
+        customGameOverOutcome = none();
+        chessClock = createChessClock(currentTimerRule);
         persistenceEnabled = true;
         modalOpenedFromReset = false;
         settingsSnapshotOnOpen = {
           mode: currentMode,
           difficulty: currentDifficulty,
-          allowUndo
+          allowUndo,
+          timerRule: currentTimerRule
         };
         syncBoardPiecesWithChessState();
         updateHighlights();
@@ -1608,6 +1900,13 @@ function main(): void {
       }
       selectedSquare = null;
       legalMovesForSelected = [];
+      customGameOverOutcome = none();
+      chessClock = undoClockTurn(
+        chessClock,
+        chess.turn() as PieceColor,
+        chess.history().length,
+        currentEpochMs()
+      );
       syncBoardPiecesWithChessState();
       updateHighlights();
       syncAllControlsUI();
@@ -1616,33 +1915,15 @@ function main(): void {
     })
   );
 
-  // New Game button opens the Pre-Game Settings modal so user can configure Undo & Difficulty before starting
+  // New Game button opens the Pre-Game Settings modal so user can configure Undo, Timer & Difficulty before starting
   fromNullable(document.getElementById('btn-reset')).map(btn =>
-    btn.addEventListener('click', () => {
-      modalOpenedFromReset = true;
-      pendingAllowUndo = allowUndo;
-      settingsSnapshotOnOpen = {
-        mode: currentMode,
-        difficulty: currentDifficulty,
-        allowUndo
-      };
-      syncAllControlsUI();
-      ui.showPreGameModal();
-    })
+    btn.addEventListener('click', () => openGameSettingsModal(true))
   );
 
   fromNullable(document.getElementById('modal-new-game')).map(btn =>
     btn.addEventListener('click', () => {
       ui.hideGameOver();
-      modalOpenedFromReset = true;
-      pendingAllowUndo = allowUndo;
-      settingsSnapshotOnOpen = {
-        mode: currentMode,
-        difficulty: currentDifficulty,
-        allowUndo
-      };
-      syncAllControlsUI();
-      ui.showPreGameModal();
+      openGameSettingsModal(true);
     })
   );
 
@@ -1680,6 +1961,22 @@ function main(): void {
       },
       onMove: data => {
         const myColor = liveUserRole === 'white' ? 'w' : (liveUserRole === 'black' ? 'b' : null);
+        parseChessMoveMadePayload(data).map(parsed => {
+          if (parsed.timerRule !== undefined) {
+            currentTimerRule = parsed.timerRule;
+            pendingTimerRule = parsed.timerRule;
+            chessClock = hydrateClockFromRemoteSession({
+              timerRule: parsed.timerRule,
+              whiteTimeMs: parsed.whiteTimeMs,
+              blackTimeMs: parsed.blackTimeMs,
+              turnStartedAtMs: parsed.turnStartedAtMs,
+              currentTurn: parsed.turn,
+              ply: parsed.ply,
+              status: parsed.status
+            });
+            syncChessClockTicker();
+          }
+        });
         const m = data as { color: 'w' | 'b'; uci?: string; san?: string };
         if (m.color !== myColor) {
           const moveCandidate = (m.uci && m.uci.length >= 4)
@@ -1697,13 +1994,69 @@ function main(): void {
         }
       },
       onGameOver: data => {
-        const g = data as { reason?: string };
-        triggerGameOverUI();
-        ui.showTemporaryBanner(`Match Concluded: ${g.reason || 'Game Over'}`, 4000);
+        parseChessGameOverPayload(data).match({
+          Ok: parsed => {
+            if (parsed.reason) {
+              customGameOverOutcome = some({
+                reason: parsed.reason,
+                winner: parsed.winner || undefined,
+                flaggedColor: parsed.flaggedColor
+              });
+            }
+            chessClock = hydrateClockFromRemoteSession({
+              timerRule: currentTimerRule,
+              whiteTimeMs: parsed.whiteTimeMs ?? chessClock.whiteTimeMs,
+              blackTimeMs: parsed.blackTimeMs ?? chessClock.blackTimeMs,
+              turnStartedAtMs: 0,
+              ply: plyFromFen(chess.fen()),
+              status: 'completed',
+              winner: parsed.winner,
+              terminationReason: parsed.reason
+            });
+            syncChessClockTicker();
+            soundFX.playCathedralOrganAndBell();
+            triggerGameOverUI();
+            ui.showTemporaryBanner(`Match Concluded: ${parsed.reason || 'Game Over'}`, 4000);
+          },
+          Err: () => {
+            const g = data as { reason?: string };
+            chessClock = freezeChessClock(chessClock, currentEpochMs());
+            syncChessClockTicker();
+            triggerGameOverUI();
+            ui.showTemporaryBanner(`Match Concluded: ${g.reason || 'Game Over'}`, 4000);
+          }
+        });
       }
     });
 
     activeRealtimeClient.on('session_updated', data => {
+      parseChessSessionRecord(data).map(rec => {
+        currentTimerRule = rec.timer_rule;
+        pendingTimerRule = rec.timer_rule;
+        chessClock = hydrateClockFromRemoteSession({
+          timerRule: rec.timer_rule,
+          whiteTimeMs: rec.white_time_ms,
+          blackTimeMs: rec.black_time_ms,
+          turnStartedAtMs: rec.turn_started_at_ms,
+          currentTurn: rec.current_turn,
+          ply: rec.ply,
+          status: rec.status,
+          winner: rec.winner,
+          terminationReason: rec.termination_reason
+        });
+        if (
+          rec.status === 'completed' &&
+          rec.termination_reason &&
+          customGameOverOutcome.isNone()
+        ) {
+          customGameOverOutcome = some({
+            reason: rec.termination_reason,
+            winner: rec.winner || undefined
+          });
+          triggerGameOverUI();
+        }
+        syncChessClockTicker();
+      });
       const s = data as { fen?: string; last_move_san?: string; status?: string };
       if (s?.fen && s.fen !== chess.fen()) {
         matchBool(isDevMode(), {
@@ -1812,9 +2165,12 @@ function main(): void {
     btn.addEventListener('click', async () => {
       const hostNameInput = document.getElementById('live-host-name') as HTMLInputElement | null;
       const hostRoleSelect = document.getElementById('live-host-role') as HTMLSelectElement | null;
+      const hostTimerSelect = document.getElementById('live-host-timer') as HTMLSelectElement | null;
       const hostUndoSelect = document.getElementById('live-host-undo') as HTMLSelectElement | null;
       const hostDoNotDeleteInput = document.getElementById('live-host-do-not-delete') as HTMLInputElement | null;
       const isDoNotDelete = Boolean(hostDoNotDeleteInput?.checked);
+      const selectedLiveTimer = normalizeChessTimerRule(hostTimerSelect?.value || currentTimerRule);
+      const isStrictLive = hostUndoSelect?.value !== 'true';
       const createBtn = btn as HTMLButtonElement;
       createBtn.disabled = true;
       createBtn.textContent = 'Generating Secure Session...';
@@ -1824,10 +2180,10 @@ function main(): void {
         playerName: hostNameInput?.value || 'White Marble Host',
         role: roleChoice === 'white' ? 'w' : 'b',
         theme: currentTheme,
-        timerRule: 'none',
-        strictMode: hostUndoSelect?.value !== 'true',
+        timerRule: selectedLiveTimer,
+        strictMode: isStrictLive,
         doNotDelete: isDoNotDelete,
-        mode: 'live'
+        mode: GameModeEnum.Live
       });
 
       createBtn.disabled = false;
@@ -1837,6 +2193,12 @@ function main(): void {
       res.match({
         Ok: session => {
           chess.reset();
+          customGameOverOutcome = none();
+          currentTimerRule = session.timerRule;
+          pendingTimerRule = session.timerRule;
+          allowUndo = !isStrictLive;
+          pendingAllowUndo = allowUndo;
+          chessClock = createChessClock(session.timerRule);
           syncBoardPiecesWithChessState();
           updateHighlights();
           currentMode = GameModeEnum.Live;
@@ -1856,6 +2218,7 @@ function main(): void {
           window.history.replaceState(null, '', `?session=${session.sessionCode}`);
           chessStore.setState({
             mode: GameModeEnum.Live,
+            timerRule: session.timerRule,
             fen: chess.fen(),
             history: chess.history(),
             liveSession: {
@@ -1865,7 +2228,8 @@ function main(): void {
               token: session.token,
               role: session.assignedRole as 'white' | 'black',
               playerName: hostNameInput?.value || 'White Marble Host',
-              doNotDelete: isDoNotDelete
+              doNotDelete: isDoNotDelete,
+              timerRule: session.timerRule
             }
           });
           void persistCurrentSession();
@@ -1927,6 +2291,28 @@ function main(): void {
           if (session.fen && session.fen.trim()) {
             chess.load(session.fen);
           }
+          allowUndo = !session.strictMode;
+          pendingAllowUndo = allowUndo;
+          currentTimerRule = session.timerRule;
+          pendingTimerRule = session.timerRule;
+          customGameOverOutcome =
+            session.status === 'completed' && session.terminationReason
+              ? some({
+                  reason: session.terminationReason,
+                  winner: session.winner || undefined
+                })
+              : none();
+          chessClock = hydrateClockFromRemoteSession({
+            timerRule: session.timerRule,
+            whiteTimeMs: session.whiteTimeMs,
+            blackTimeMs: session.blackTimeMs,
+            turnStartedAtMs: session.turnStartedAtMs,
+            currentTurn: session.currentTurn,
+            ply: session.ply,
+            status: session.status,
+            winner: session.winner,
+            terminationReason: session.terminationReason
+          });
           syncBoardPiecesWithChessState();
           updateHighlights();
           syncAllControlsUI();
@@ -1938,6 +2324,7 @@ function main(): void {
           window.history.replaceState(null, '', `?session=${code}`);
           chessStore.setState({
             mode: GameModeEnum.Live,
+            timerRule: session.timerRule,
             fen: chess.fen(),
             history: chess.history(),
             liveSession: {
@@ -1946,7 +2333,8 @@ function main(): void {
               participantId: session.participantId,
               token: session.token,
               role: session.assignedRole,
-              playerName: name
+              playerName: name,
+              timerRule: session.timerRule
             }
           });
           void persistCurrentSession();
@@ -2065,6 +2453,8 @@ function main(): void {
     ui.toggleChatDrawer(false);
     currentMode = GameModeEnum.Minimax;
     liveUserRole = 'white';
+    customGameOverOutcome = none();
+    chessClock = createChessClock(currentTimerRule);
     chessStore.setState({ mode: GameModeEnum.Minimax, liveSession: undefined });
     if (typeof window !== 'undefined' && window.location.search) {
       window.history.replaceState(null, '', window.location.pathname);
@@ -2297,6 +2687,7 @@ function main(): void {
 
   /** Each game's existing reset path: re-dealing at the current seat count, or its own New Game control. */
   const ARCADE_NEW_GAME_TRIGGERS: Readonly<Record<string, () => void>> = {
+    bardice: () => domById<HTMLSelectElement>('bardice-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
     bjk: () => domById<HTMLSelectElement>('bjk-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
     poker: () => domById<HTMLSelectElement>('poker-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
     skipbo: () => domById<HTMLSelectElement>('skipbo-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
@@ -2324,6 +2715,14 @@ function main(): void {
       ui.showTemporaryBanner('New game started.', 1800);
     })
   );
+
+  modalManager.register(
+    new ArcadeTheaterModal('bardice-modal', ['#btn-close-bardice', '#btn-close-bardice-x'])
+  ).onClose(() => {
+    disconnectActiveArcade();
+    forgetArcadeResume();
+    ui.hideBarDice();
+  });
 
   modalManager.register(
     new ArcadeTheaterModal('blackjack-modal', ['#btn-close-blackjack', '#btn-close-blackjack-x'])
@@ -2437,6 +2836,10 @@ function main(): void {
     });
   });
 
+  fromNullable(document.getElementById('btn-close-bardice')).map(btn =>
+    btn.addEventListener('click', () => ui.hideBarDice())
+  );
+
   fromNullable(document.getElementById('btn-close-blackjack')).map(btn =>
     btn.addEventListener('click', () => ui.hideBlackjack())
   );
@@ -2473,6 +2876,9 @@ function main(): void {
     btn.addEventListener('click', () => ui.hideArcadeRules())
   );
 
+  fromNullable(document.getElementById('btn-bardice-rules')).map(btn =>
+    btn.addEventListener('click', () => ui.showArcadeRules(ArcadeGameEnum.BarDice))
+  );
   fromNullable(document.getElementById('btn-chess-rules')).map(btn =>
     btn.addEventListener('click', () => ui.showArcadeRules(ArcadeGameEnum.Chess))
   );
@@ -2514,6 +2920,7 @@ function main(): void {
     });
   };
 
+  setupFullscreenToggle('btn-bardice-fullscreen', 'bardice-modal');
   setupFullscreenToggle('btn-bjk-fullscreen', 'blackjack-modal');
   setupFullscreenToggle('btn-poker-fullscreen', 'poker-modal');
   setupFullscreenToggle('btn-skipbo-fullscreen', 'skipbo-modal');
@@ -2525,6 +2932,7 @@ function main(): void {
   document.addEventListener('fullscreenchange', () => {
     const isFs = !!document.fullscreenElement;
     [
+      'btn-bardice-fullscreen',
       'btn-bjk-fullscreen',
       'btn-poker-fullscreen',
       'btn-skipbo-fullscreen',
@@ -2919,6 +3327,11 @@ function main(): void {
       disconnectActiveArcade();
       forgetArcadeResume();
       ui.showArcadeHub();
+    } else if (targetGame === 'bardice') {
+      setBarDiceMode(false);
+      renderBarDiceTable();
+      runBarDiceBots();
+      ui.showBarDice();
     } else if (targetGame === 'chess') {
       disconnectActiveArcade();
       forgetArcadeResume();
@@ -2986,6 +3399,12 @@ function main(): void {
       domById<HTMLInputElement>('live-join-code').map(joinCodeInput => {
         joinCodeInput.value = code;
       });
+    } else if (game === 'bardice') {
+      barDiceLiveCode = code;
+      barDiceEngine.claimSeatForHuman(0, playerName);
+      setBarDiceMode(true);
+      renderBarDiceTable();
+      ui.showBarDice();
     } else if (game === 'blackjack') {
       bjkLiveCode = code;
       bjkMultiEngine.seatManager.claimSeat(1, 'p1', playerName);
@@ -3163,6 +3582,14 @@ function main(): void {
 
   const arcadeTableSyncFor = (game: ArcadeGameEnum): Option<ArcadeTableSync> =>
     match<ArcadeGameEnum, Option<ArcadeTableSync>>(game, {
+      [ArcadeGameEnum.BarDice]: () => some({
+        engine: engineRef(() => barDiceEngine),
+        rerender: () => {
+          renderBarDiceTable();
+          runBarDiceBots();
+        },
+        ...playerListSeats(() => barDiceEngine)
+      }),
       [ArcadeGameEnum.Chess]: () => none(),
       [ArcadeGameEnum.Solitaire]: () => none(),
       [ArcadeGameEnum.Blackjack]: () => some({
@@ -3351,6 +3778,7 @@ function main(): void {
   // --- Arcade refresh resume: keep a player in their arcade table across reloads on this device ---
   const visibleArcadeGame = (): Option<ArcadeGameEnum> =>
     fromNullable(([
+      [ArcadeGameEnum.BarDice, ui.isBarDiceVisible()],
       [ArcadeGameEnum.Blackjack, ui.isBlackjackVisible()],
       [ArcadeGameEnum.Poker, ui.isPokerVisible()],
       [ArcadeGameEnum.SkipBo, ui.isSkipBoVisible()],
@@ -3505,6 +3933,7 @@ function main(): void {
 
   /** Host only: each guest move, applied to the sender's own seat and only on their turn. */
   const intentHandlers = createArcadeIntentHandlers({
+    bardice: () => barDiceEngine,
     uno: () => unoEngine,
     skipbo: () => skipboEngine,
     phase10: () => phase10Engine,
@@ -6457,6 +6886,486 @@ function main(): void {
     })
   );
 
+  // =========================================================================
+  // Wisconsin Bar Dice ("Aces") Tavern Theater & Multiplayer Controls
+  // =========================================================================
+  let barDiceEngine = new WisconsinBarDiceEngine(4, 'You (Patron)');
+  let barDiceLiveCode = generateArcadeCode(GameCodePrefixEnum.BarDice);
+  let lastRenderedBarDiceRollSeq = 0;
+  let lastRenderedBarDiceBannerKey = '';
+
+  const barDiceSeats = turnTableSeat(
+    () => barDiceEngine.state.players,
+    () => barDiceEngine.state.currentTurnIndex
+  );
+
+  const BARDICE_PIP_CELLS: Readonly<Record<DieValue, readonly number[]>> = Object.freeze({
+    1: [4],
+    2: [0, 8],
+    3: [0, 4, 8],
+    4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8],
+    6: [0, 2, 3, 5, 6, 8]
+  });
+
+  const renderBarDiceDieHtml = (value: DieValue,
+                                dieIndex: number,
+                                isHeld: boolean,
+                                hasShakenThisTurn: boolean,
+                                canInteract: boolean): string => {
+    const activeCells = BARDICE_PIP_CELLS[value];
+    const isWildAce = value === 1 && hasShakenThisTurn;
+    const pipGridHtml = Array.from({ length: 9 }, (_, cellIdx) => {
+      if (!activeCells.includes(cellIdx)) {
+        return '<span class="w-full h-full"></span>';
+      }
+      const pipClass = value === 1 ? 'bar-die-pip ace-pip mx-auto my-auto' : 'bar-die-pip mx-auto my-auto';
+      return `<span class="${pipClass}"></span>`;
+    }).join('');
+
+    const heldBadge = isHeld
+      ? '<span class="absolute -top-2.5 px-1.5 py-0.5 rounded-full bg-amber-400 text-stone-950 font-mono font-extrabold text-[9px] uppercase tracking-wider shadow">FARMED</span>'
+      : isWildAce
+        ? '<span class="absolute -bottom-2.5 px-1.5 py-0.5 rounded-full bg-amber-950/95 border border-amber-400/70 text-amber-200 font-mono font-bold text-[9px] uppercase tracking-wider shadow">WILD ACE</span>'
+        : '';
+
+    return `
+      <button
+        type="button"
+        data-bardice-die="${dieIndex}"
+        ${canInteract ? '' : 'disabled'}
+        aria-label="Die ${dieIndex + 1}: ${value === 1 ? 'Wild Ace (1)' : value}${isHeld ? ', farmed on rail' : ''}"
+        class="bar-die-ui relative grid grid-cols-3 grid-rows-3 p-2.5 sm:p-3 gap-0.5 ${isHeld ? 'is-held' : ''} ${isWildAce ? 'is-ace' : ''} ${!hasShakenThisTurn ? 'opacity-65' : ''} ${canInteract ? 'cursor-pointer' : 'cursor-default'}"
+      >
+        ${pipGridHtml}
+        ${heldBadge}
+      </button>
+    `;
+  };
+
+  const maxShakesForActiveTurn = (): number => {
+    const s = barDiceEngine.state;
+    const activePlayer = s.players[s.currentTurnIndex];
+    const isCaller = activePlayer !== undefined && s.contestantIds[0] === activePlayer.id;
+    return isCaller ? MAX_BAR_DICE_SHAKES : s.roundShakeLimit;
+  };
+
+  const renderBarDiceTable = (): void => {
+    scheduleArcadeStateSync();
+    const s = barDiceEngine.state;
+    const activePlayerOpt = barDiceEngine.getCurrentPlayer();
+    const isMyTurn = s.stage !== BarDiceStageEnum.GameOver && barDiceSeats.isLocalTurn();
+    const maxShakes = maxShakesForActiveTurn();
+    const hasShaken = s.shakesUsedThisTurn > 0;
+    const canShakeAgain = isMyTurn && s.shakesUsedThisTurn < maxShakes;
+    const canFarmDice = isMyTurn && hasShaken && s.shakesUsedThisTurn < maxShakes && s.currentDice.some(d => d === 1);
+    const canBankHand = isMyTurn && hasShaken;
+
+    domById<HTMLSelectElement>('bardice-seats-select').map(sel => {
+      sel.value = String(s.players.length);
+    });
+
+    // 1. Stage, Pace & High-to-Beat Telemetry
+    domById('bardice-stage-badge').map(el => {
+      el.textContent = match(s.stage, {
+        [BarDiceStageEnum.Elimination]: () => `ELIMINATION • R${s.roundNumber}`,
+        [BarDiceStageEnum.Tiebreaker]: () => `HIGH TIE ROLL-OFF • R${s.roundNumber}`,
+        [BarDiceStageEnum.Showdown]: () => `SHOWDOWN LEG ${s.showdownLeg} (BEST 2/3)`,
+        [BarDiceStageEnum.GameOver]: () => 'ROUND SETTLED'
+      });
+    });
+
+    domById('bardice-shake-limit-badge').map(el => {
+      const callerOpt = fromNullable(s.players.find(p => p.id === s.contestantIds[0]));
+      const callerHasRolled = callerOpt.flatMap(c => c.roundResult).isSome();
+      el.textContent = callerHasRolled
+        ? `${s.roundShakeLimit} Shake${s.roundShakeLimit === 1 ? '' : 's'} (Locked)`
+        : `Caller ≤ ${MAX_BAR_DICE_SHAKES} Shakes`;
+    });
+
+    domById('bardice-high-to-beat').map(el => {
+      el.textContent = barDiceEngine.getRoundLeaderResult().fold(
+        () => 'Open Rail',
+        ({ player, result }) => `${result.callout} (${player.name})`
+      );
+    });
+
+    // 2. Bar Rail Patrons Strip
+    domById('bardice-seats-track').map(track => {
+      const localIdOpt = localSeatKeyFor('p1');
+      track.innerHTML = s.players.map((p, idx) => {
+        const isCurrent = s.stage !== BarDiceStageEnum.GameOver && idx === s.currentTurnIndex;
+        const isCaller = s.contestantIds[0] === p.id && s.stage !== BarDiceStageEnum.GameOver;
+        const isLocal = localIdOpt.map(id => id === p.id).getOrElse(false);
+        const ownerParticipantId = fromNullable(liveSeatOwners[p.id]);
+        const canKick = isArcadeLive() &&
+          isLocalPlayerHost &&
+          ownerParticipantId.filter(oid => oid !== arcadeParticipantId).isSome();
+
+        const statusBadge = match(p.status, {
+          [BarDicePlayerStatusEnum.Safe]: () =>
+            '<span class="px-1.5 py-0.5 rounded-full bg-emerald-500 text-stone-950 font-extrabold text-[9px] uppercase">SAFE</span>',
+          [BarDicePlayerStatusEnum.OnTheHook]: () =>
+            '<span class="px-1.5 py-0.5 rounded-full bg-red-600 text-white font-extrabold text-[9px] uppercase">BUYS ROUND</span>',
+          [BarDicePlayerStatusEnum.Active]: () =>
+            s.stage === BarDiceStageEnum.Showdown
+              ? `<span class="px-1.5 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/50 text-amber-200 font-mono font-bold text-[9px]">LEGS ${p.showdownLegsWon}/${s.showdownTargetLegs}</span>`
+              : ''
+        });
+
+        const rollText = p.roundResult.fold(
+          () => (p.status === BarDicePlayerStatusEnum.Safe ? 'Stepped Out Safe' : isCurrent ? 'Shaking now…' : 'Waiting'),
+          res => res.callout
+        );
+
+        const borderClass =
+          p.status === BarDicePlayerStatusEnum.Safe
+            ? 'border-emerald-400/60 bg-emerald-950/35 opacity-85'
+            : p.status === BarDicePlayerStatusEnum.OnTheHook
+              ? 'border-red-500/80 bg-red-950/45 ring-2 ring-red-500/40'
+              : isCurrent
+                ? 'border-amber-400 bg-amber-950/70 ring-2 ring-amber-400/45 shadow-lg'
+                : 'border-white/15 bg-black/55';
+
+        const kickHtml = canKick
+          ? `<button type="button" data-kick-participant="${escapeHtml(ownerParticipantId.getOrElse(''))}" data-kick-name="${escapeHtml(p.name)}" class="ml-1 px-1.5 py-0.5 rounded bg-red-900/70 hover:bg-red-700 text-red-100 text-[9px] font-bold" title="Remove guest from bar rail">✕</button>`
+          : '';
+
+        return `
+          <div class="px-3 py-1.5 rounded-xl border ${borderClass} flex flex-col gap-0.5 min-w-[125px] transition">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="font-bold text-xs text-amber-100 truncate">
+                ${isCaller ? '🔨 ' : ''}${escapeHtml(p.name)}${isLocal ? ' (You)' : ''}
+              </span>
+              <div class="flex items-center gap-1">${statusBadge}${kickHtml}</div>
+            </div>
+            <div class="flex items-center justify-between text-[10px] font-mono text-stone-300">
+              <span>${p.isBot ? '🤖 AI' : '🍺 Human'}</span>
+              <span class="font-bold text-amber-300">${escapeHtml(rollText)}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      track.querySelectorAll<HTMLElement>('[data-kick-participant]').forEach(btn => {
+        btn.addEventListener('click', (e: Event) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const targetId = btn.getAttribute('data-kick-participant') || '';
+          const targetName = btn.getAttribute('data-kick-name') || 'Patron';
+          if (targetId) {
+            kickLiveParticipant(targetId, targetName);
+          }
+        });
+      });
+    });
+
+    // 3. Active Shaker Label & Cup Counter
+    domById('bardice-active-turn-label').map(el => {
+      el.textContent = s.stage === BarDiceStageEnum.GameOver
+        ? 'Tavern Round Complete!'
+        : activePlayerOpt.fold(
+            () => 'Tavern Rail Ready',
+            ap => `${ap.name}${isMyTurn ? ' (Your Cup)' : ''} • Shake ${s.shakesUsedThisTurn} of ${maxShakes}`
+          );
+    });
+
+    domById('bardice-cup-shake-counter').map(el => {
+      el.textContent = `${s.shakesUsedThisTurn} / ${maxShakes}`;
+    });
+
+    domById<HTMLButtonElement>('bardice-leather-cup').map(cupBtn => {
+      cupBtn.disabled = !canShakeAgain;
+      cupBtn.classList.toggle('opacity-50', !canShakeAgain);
+    });
+
+    // 4. 5 Interactive Tavern Dice & Hand Evaluation Badge
+    domById('bardice-dice-tray').map(tray => {
+      tray.innerHTML = s.currentDice
+        .map((val, idx) => renderBarDiceDieHtml(val, idx, Boolean(s.heldMask[idx]), hasShaken, canFarmDice))
+        .join('');
+
+      tray.querySelectorAll<HTMLElement>('[data-bardice-die]').forEach(dieBtn => {
+        dieBtn.addEventListener('click', () => {
+          const idx = Number(dieBtn.getAttribute('data-bardice-die') ?? '-1');
+          if (idx < 0 || idx > 4 || !canFarmDice) return;
+          if (isLiveGuest()) {
+            sendArcadeIntent('bar_toggle_hold', { dieIndex: idx });
+            return;
+          }
+          barDiceEngine.toggleDieHold(idx).match({
+            Ok: nextState => {
+              soundFX.playSelect();
+              renderBarDiceTable();
+              const updatedDieEl = document.querySelector<HTMLElement>(`[data-bardice-die="${idx}"]`) ?? undefined;
+              animateDieFarmToggle(updatedDieEl, Boolean(nextState.heldMask[idx]));
+            },
+            Err: err => ui.showTemporaryBanner(err.message, 2200)
+          });
+        });
+      });
+
+      if (s.rollSequence > lastRenderedBarDiceRollSeq) {
+        lastRenderedBarDiceRollSeq = s.rollSequence;
+        const cupEl = document.getElementById('bardice-leather-cup') ?? undefined;
+        const shockEl = document.getElementById('bardice-cup-shockwave') ?? undefined;
+        const diceEls = Array.from(tray.querySelectorAll<HTMLElement>('[data-bardice-die]'));
+        animateLeatherCupSlam(cupEl, shockEl);
+        animateRolledDiceElements(diceEls, s.heldMask, s.currentDice);
+      }
+    });
+
+    domById('bardice-hand-eval-badge').map(badge => {
+      if (hasShaken) {
+        const evalNow = evaluateBarDiceHand(s.currentDice, s.shakesUsedThisTurn);
+        badge.textContent = `${evalNow.label} • "${evalNow.callout}"`;
+      } else {
+        badge.textContent = s.lastCompletedTurn.fold(
+          () => 'Tap "Shake Cup" to slam all 5 dice onto the mahogany rail!',
+          last => `Last Banked: ${last.playerName} rolled ${last.result.label} (${last.result.callout})`
+        );
+      }
+    });
+
+    // 5. Status Banner & Tavern History Log
+    domById('bardice-status-banner').map(banner => {
+      const latestMsg = s.historyText[s.historyText.length - 1] ?? 'Shake the leather cup!';
+      banner.textContent = latestMsg;
+      const bannerKey = `${s.stage}:${s.roundNumber}:${s.showdownLeg}:${s.lastSafePlayerId.getOrElse('')}:${s.loserId.getOrElse('')}`;
+      if (bannerKey !== lastRenderedBarDiceBannerKey) {
+        lastRenderedBarDiceBannerKey = bannerKey;
+        animateTavernBannerPop(banner);
+      }
+    });
+
+    domById('bardice-history-log').map(logEl => {
+      logEl.innerHTML = s.historyText
+        .slice(-8)
+        .reverse()
+        .map(line => `<div>• ${escapeHtml(line)}</div>`)
+        .join('');
+    });
+
+    // 6. Action Dock Buttons
+    domById<HTMLButtonElement>('bardice-btn-shake').map(btn => {
+      btn.disabled = !canShakeAgain;
+      btn.classList.toggle('opacity-40', !canShakeAgain);
+    });
+    domById('bardice-btn-shake-label').map(lbl => {
+      const nextShakeNum = Math.min(maxShakes, s.shakesUsedThisTurn + 1);
+      lbl.textContent = canShakeAgain
+        ? `Shake Cup (${nextShakeNum}/${maxShakes})`
+        : hasShaken
+          ? 'Max Shakes Used'
+          : 'Waiting Turn…';
+    });
+
+    domById<HTMLButtonElement>('bardice-btn-autofarm').map(btn => {
+      btn.disabled = !canFarmDice;
+    });
+
+    domById<HTMLButtonElement>('bardice-btn-bank').map(btn => {
+      btn.disabled = !canBankHand;
+    });
+    domById('bardice-btn-bank-label').map(lbl => {
+      const isCaller = activePlayerOpt.map(ap => s.contestantIds[0] === ap.id).getOrElse(false);
+      lbl.textContent = hasShaken && isCaller
+        ? `Call Pace (${s.shakesUsedThisTurn} Shake${s.shakesUsedThisTurn === 1 ? '' : 's'})`
+        : 'Bank Hand';
+    });
+  };
+
+  const runBarDiceBots = createBotDriver(
+    () => barDiceEngine.state.stage === BarDiceStageEnum.GameOver,
+    () => barDiceSeats.isBotTurn(),
+    () => {
+      barDiceEngine.stepBotTurn().match({
+        Ok: step => {
+          if (step === 'shook') {
+            soundFX.playStoneSlide(0.28);
+          } else {
+            soundFX.playSelect();
+          }
+        },
+        Err: () => undefined
+      });
+    },
+    () => renderBarDiceTable()
+  );
+
+  const setBarDiceMode = (isLive: boolean): void => {
+    domById('bardice-live-session-info').map(el => {
+      el.classList.toggle('hidden', !isLive);
+      el.classList.toggle('flex', isLive);
+    });
+    domById('bardice-live-code').map(el => {
+      el.textContent = barDiceLiveCode;
+    });
+    domById('bardice-tab-ai').map(btn => {
+      btn.className = !isLive
+        ? 'px-3 py-1 rounded-xl bg-amber-500 text-stone-950 font-bold text-[11px] transition'
+        : 'px-3 py-1 rounded-xl bg-transparent hover:bg-white/10 text-amber-300 font-bold text-[11px] transition';
+    });
+    domById('bardice-tab-live').map(btn => {
+      btn.className = isLive
+        ? 'px-3 py-1 rounded-xl bg-amber-500 text-stone-950 font-bold text-[11px] transition'
+        : 'px-3 py-1 rounded-xl bg-transparent hover:bg-white/10 text-amber-300 font-bold text-[11px] transition';
+    });
+
+    if (isLive) {
+      setupArcadeRealtimeSession(
+        ArcadeGameEnum.BarDice,
+        barDiceLiveCode,
+        verifiedPlayerName.getOrElse('Tavern Patron'),
+        () => {
+          renderBarDiceTable();
+          runBarDiceBots();
+        }
+      );
+    } else {
+      disconnectActiveArcade();
+      if (typeof window !== 'undefined' && window.location.search) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    }
+    renderBarDiceTable();
+    runBarDiceBots();
+  };
+
+  const triggerLocalOrLiveBarDiceShake = (): void => {
+    if (!barDiceSeats.isLocalTurn() || barDiceEngine.state.stage === BarDiceStageEnum.GameOver) return;
+    if (isLiveGuest()) {
+      sendArcadeIntent('bar_shake', {});
+      return;
+    }
+    barDiceEngine.shakeCup().match({
+      Ok: nextState => {
+        soundFX.playStoneSlide(0.32);
+        if (nextState.stage === BarDiceStageEnum.GameOver) {
+          soundFX.playCathedralOrganAndBell();
+        }
+        renderBarDiceTable();
+        runBarDiceBots();
+      },
+      Err: err => ui.showTemporaryBanner(err.message, 2500)
+    });
+  };
+
+  domById('bardice-leather-cup').map(btn =>
+    btn.addEventListener('click', triggerLocalOrLiveBarDiceShake)
+  );
+  domById('bardice-btn-shake').map(btn =>
+    btn.addEventListener('click', triggerLocalOrLiveBarDiceShake)
+  );
+
+  domById('bardice-btn-autofarm').map(btn =>
+    btn.addEventListener('click', () => {
+      if (!barDiceSeats.isLocalTurn()) return;
+      if (isLiveGuest()) {
+        sendArcadeIntent('bar_auto_farm', {});
+        return;
+      }
+      barDiceEngine.autoFarmBestDice().match({
+        Ok: () => {
+          soundFX.playSelect();
+          renderBarDiceTable();
+        },
+        Err: err => ui.showTemporaryBanner(err.message, 2200)
+      });
+    })
+  );
+
+  domById('bardice-btn-bank').map(btn =>
+    btn.addEventListener('click', () => {
+      if (!barDiceSeats.isLocalTurn()) return;
+      if (isLiveGuest()) {
+        sendArcadeIntent('bar_bank', {});
+        return;
+      }
+      barDiceEngine.bankHand().match({
+        Ok: nextState => {
+          if (nextState.stage === BarDiceStageEnum.GameOver) {
+            soundFX.playCathedralOrganAndBell();
+          } else {
+            soundFX.playSelect();
+          }
+          renderBarDiceTable();
+          runBarDiceBots();
+        },
+        Err: err => ui.showTemporaryBanner(err.message, 2200)
+      });
+    })
+  );
+
+  const resetBarDiceTableWithSeats = (seatCount: number): void => {
+    if (blockGuestTableReset()) return;
+    lastRenderedBarDiceRollSeq = 0;
+    lastRenderedBarDiceBannerKey = '';
+    barDiceEngine = new WisconsinBarDiceEngine(
+      seatCount,
+      verifiedPlayerName.getOrElse('You (Patron)')
+    );
+    reseatAfterHostTableReset();
+    soundFX.playSelect();
+    renderBarDiceTable();
+    runBarDiceBots();
+  };
+
+  domById('bardice-btn-new').map(btn =>
+    btn.addEventListener('click', () => {
+      const seats = domById<HTMLSelectElement>('bardice-seats-select')
+        .map(s => parseInt(s.value || '4', 10))
+        .getOrElse(4);
+      resetBarDiceTableWithSeats(seats);
+    })
+  );
+
+  domById<HTMLSelectElement>('bardice-seats-select').map(sel =>
+    sel.addEventListener('change', () => {
+      const seats = parseInt(sel.value || '4', 10);
+      resetBarDiceTableWithSeats(seats);
+    })
+  );
+
+  domById('bardice-btn-add-seat').map(btn =>
+    btn.addEventListener('click', () => {
+      if (blockGuestTableReset()) return;
+      const nextSeat = barDiceEngine.state.players.length + 1;
+      barDiceEngine.addPlayer(`Tavern Patron ${nextSeat}`, true).match({
+        Ok: () => {
+          soundFX.playSelect();
+          renderBarDiceTable();
+          runBarDiceBots();
+        },
+        Err: err => ui.showTemporaryBanner(err.message, 2200)
+      });
+    })
+  );
+
+  domById('bardice-tab-ai').map(btn =>
+    btn.addEventListener('click', () => setBarDiceMode(false))
+  );
+
+  domById('bardice-tab-live').map(btn =>
+    btn.addEventListener('click', () => {
+      isLocalPlayerHost = true;
+      barDiceLiveCode = generateArcadeCode(GameCodePrefixEnum.BarDice);
+      setBarDiceMode(true);
+    })
+  );
+
+  domById('btn-bardice-copy-link').map(btn =>
+    btn.addEventListener('click', () => copyArcadeMatchLink(barDiceLiveCode, btn, 'Wisconsin Bar Dice'))
+  );
+
+  domById('btn-bardice-copy-code').map(btn =>
+    btn.addEventListener('click', () => copyArcadeMatchCode(barDiceLiveCode, btn, 'Wisconsin Bar Dice'))
+  );
+
+  domById('bardice-live-code').map(el =>
+    el.addEventListener('click', () => copyArcadeMatchCode(barDiceLiveCode, null, 'Wisconsin Bar Dice'))
+  );
+
   // Arcade Hub Dual Buttons (Play vs AI & Play Live)
   document.querySelectorAll('[data-game-ai]').forEach(btn => {
     btn.addEventListener('click', (e: Event) => {
@@ -6466,7 +7375,13 @@ function main(): void {
         window.history.replaceState(null, '', window.location.pathname);
       }
       const targetGame = btn.getAttribute('data-game-ai') as ArcadeGameType | null;
-      if (targetGame === 'chess') {
+      if (targetGame === 'bardice') {
+        ui.hideArcadeHub();
+        setBarDiceMode(false);
+        renderBarDiceTable();
+        runBarDiceBots();
+        ui.showBarDice();
+      } else if (targetGame === 'chess') {
         forgetArcadeResume();
         ui.hideArcadeHub();
         modalOpenedFromReset = false;
@@ -6527,7 +7442,13 @@ function main(): void {
       e.stopPropagation();
       isLocalPlayerHost = true;
       const targetGame = btn.getAttribute('data-game-live') as ArcadeGameType | null;
-      if (targetGame === 'chess') {
+      if (targetGame === 'bardice') {
+        barDiceLiveCode = generateArcadeCode(GameCodePrefixEnum.BarDice);
+        ui.hideArcadeHub();
+        setBarDiceMode(true);
+        renderBarDiceTable();
+        ui.showBarDice();
+      } else if (targetGame === 'chess') {
         forgetArcadeResume();
         ui.hideArcadeHub();
         ui.showLiveSessionModal();
@@ -6613,7 +7534,7 @@ function main(): void {
       },
       None: () => {
         ui.setHubQuickJoinFeedback(
-          'Please enter a valid session code (e.g. SANCT-XXXX, BJK-XXXX, POKER-XXXX, SKIP-XXXX, P10-XXXX, UNO-XXXX, AVALON-XXXX, SET-XXXX) or match link.',
+          'Please enter a valid session code (e.g. BAR-XXXX, SANCT-XXXX, BJK-XXXX, POKER-XXXX, SKIP-XXXX, P10-XXXX, UNO-XXXX, AVALON-XXXX, SET-XXXX) or match link.',
           true
         );
       }
@@ -6846,12 +7767,16 @@ function main(): void {
 
       allowUndo = storeState.allowUndo;
       pendingAllowUndo = allowUndo;
+      currentTimerRule = storeState.timerRule;
+      pendingTimerRule = currentTimerRule;
+      customGameOverOutcome = none();
       useActionCam = storeState.useActionCam;
       matchStarted = storeState.gameStarted;
       settingsSnapshotOnOpen = {
         mode: currentMode,
         difficulty: currentDifficulty,
-        allowUndo
+        allowUndo,
+        timerRule: currentTimerRule
       };
 
       // Restore Display Contrast & Brightness
@@ -6879,18 +7804,50 @@ function main(): void {
         }
         ui.hideLiveSessionModal();
         ui.hidePreGameModal();
+        chessClock = createChessClock(live.timerRule ?? currentTimerRule);
         initRealtimeClient(live.sessionId, live.participantId, live.token);
 
-        // Fetch latest authoritative FEN from PocketHost
+        // Fetch latest authoritative FEN & clock state from PocketHost
         try {
           const sRes = await fetch(
             `${PocketBaseChessClient.getEndpoint()}/api/collections/game_sessions/records/${live.sessionId}`
           );
           if (sRes.ok) {
-            const sData = (await sRes.json()) as { fen?: string };
-            if (sData?.fen && sData.fen.trim()) {
-              chess.load(sData.fen);
-            }
+            const sData = (await sRes.json()) as Record<string, unknown>;
+            parseChessSessionRecord(sData).match({
+              Ok: rec => {
+                if (rec.fen && rec.fen.trim()) {
+                  chess.load(rec.fen);
+                }
+                allowUndo = !rec.strict_mode;
+                pendingAllowUndo = allowUndo;
+                currentTimerRule = rec.timer_rule;
+                pendingTimerRule = rec.timer_rule;
+                chessClock = hydrateClockFromRemoteSession({
+                  timerRule: rec.timer_rule,
+                  whiteTimeMs: rec.white_time_ms,
+                  blackTimeMs: rec.black_time_ms,
+                  turnStartedAtMs: rec.turn_started_at_ms,
+                  currentTurn: rec.current_turn,
+                  ply: rec.ply,
+                  status: rec.status,
+                  winner: rec.winner,
+                  terminationReason: rec.termination_reason
+                });
+                if (rec.status === 'completed' && rec.termination_reason) {
+                  customGameOverOutcome = some({
+                    reason: rec.termination_reason,
+                    winner: rec.winner || undefined
+                  });
+                }
+              },
+              Err: () => {
+                const fallbackFen = typeof sData?.fen === 'string' ? sData.fen : '';
+                if (fallbackFen.trim()) {
+                  chess.load(fallbackFen);
+                }
+              }
+            });
           }
         } catch (e) {
           logger.warn('[LIVE] Could not fetch remote session FEN on restore:', e);
@@ -6922,6 +7879,17 @@ function main(): void {
             ui.showTemporaryBanner('Sanctuary Session Restored from IndexedDB', 2800);
           }
         }
+        chessClock = storeState.clockState
+          ? deserializeChessClock(storeState.clockState, true, currentEpochMs())
+          : createChessClock(currentTimerRule);
+        chessClock.flaggedColor.map(flaggedSide => {
+          const timeoutOutcome = evaluateTimeoutResult(chess, flaggedSide);
+          customGameOverOutcome = some({
+            reason: timeoutOutcome.reason,
+            winner: timeoutOutcome.winner,
+            flaggedColor: timeoutOutcome.flaggedColor
+          });
+        });
       }
     }
 

@@ -1,4 +1,4 @@
-import type { ChessThemeEnum } from '../../types';
+import type { ChessThemeEnum, ChessTimerRuleEnum, GameModeEnum } from '../../types';
 
 export type SessionRole = 'white' | 'black' | 'spectator';
 
@@ -48,13 +48,17 @@ export interface GameSessionRecord {
   current_fen: string;
   turn: 'w' | 'b';
   move_count: number;
+  mode: GameModeEnum | string;
+  timer_rule: ChessTimerRuleEnum | string;
   theme: ChessThemeEnum | string;
   allow_undo: number; // 0 or 1
   time_control_initial_sec: number | null;
   time_control_increment_sec: number;
   white_time_remaining_ms: number | null;
   black_time_remaining_ms: number | null;
+  turn_started_at_ms: number;
   winner: 'w' | 'b' | 'draw' | null;
+  termination_reason: string;
   do_not_delete?: number; // 0 or 1
   created_at: number;
   updated_at: number;
@@ -115,6 +119,8 @@ export interface SSEEnvelope<T = unknown> {
 }
 
 export interface CreateSessionOptions {
+  mode?: GameModeEnum | string;
+  timerRule?: ChessTimerRuleEnum | string;
   theme?: ChessThemeEnum | string;
   allowUndo?: boolean;
   timeControlInitialSec?: number;

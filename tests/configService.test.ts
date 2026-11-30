@@ -17,13 +17,13 @@ describe('ConfigService & Hungarian Master Configuration Tables', () => {
     service = new ConfigService(db);
   });
 
-  it('seeds default canonical configurations for all 9 arcade games and system controls', () => {
+  it('seeds default configurations for all 10 arcade games (Wisconsin Bar Dice #1) and system controls', () => {
     const seedResult = service.seedDefaultConfigurations();
     expect(seedResult.isSuccess()).toBe(true);
     const { gamesSeeded, controlsSeeded } = seedResult.getOrThrow();
 
-    expect(gamesSeeded).toBe(9);
-    expect(controlsSeeded).toBeGreaterThanOrEqual(10);
+    expect(gamesSeeded).toBe(10);
+    expect(controlsSeeded).toBeGreaterThanOrEqual(11);
 
     // Re-seeding without force should not re-insert
     const reseed = service.seedDefaultConfigurations(false);
@@ -31,10 +31,10 @@ describe('ConfigService & Hungarian Master Configuration Tables', () => {
 
     // Re-seeding with force should re-insert
     const forceSeed = service.seedDefaultConfigurations(true);
-    expect(forceSeed.getOrThrow().gamesSeeded).toBe(9);
+    expect(forceSeed.getOrThrow().gamesSeeded).toBe(10);
   });
 
-  it('retrieves and queries arcade games by key and active status', () => {
+  it('retrieves and queries arcade games by key and active status with Wisconsin Bar Dice sorted first', () => {
     service.seedDefaultConfigurations();
 
     const chessOpt = service.getArcadeGame(ArcadeGameEnum.Chess);
@@ -50,18 +50,21 @@ describe('ConfigService & Hungarian Master Configuration Tables', () => {
     expect(nonExistent.isNone()).toBe(true);
 
     const allGames = service.getAllArcadeGames(false);
-    expect(allGames.length).toBe(9);
+    expect(allGames.length).toBe(10);
+    expect(allGames[0]?.txt_game_key).toBe(ArcadeGameEnum.BarDice);
+    expect(allGames[0]?.int_sort_order).toBe(1);
 
     const activeGames = service.getAllArcadeGames(true);
-    expect(activeGames.length).toBe(9);
+    expect(activeGames.length).toBe(10);
   });
 
   it('upserts arcade game configuration, increments version, and logs audit trail', () => {
     service.seedDefaultConfigurations();
 
+    const bjkDefault = DEFAULT_ARCADE_GAME_CONFIGS.find(g => g.txt_game_key === ArcadeGameEnum.Blackjack)!;
     const updatedResult = service.upsertArcadeGame(
       {
-        ...DEFAULT_ARCADE_GAME_CONFIGS[1], // blackjack
+        ...bjkDefault,
         txt_title: 'Gothic High Roller Blackjack 21',
         int_max_players: 7,
         bln_is_active: true

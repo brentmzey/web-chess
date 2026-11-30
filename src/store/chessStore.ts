@@ -9,6 +9,7 @@ import {
 } from '../storage/indexedDbStore';
 import {
   ChessThemeEnum,
+  ChessTimerRuleEnum,
   DeviceTierEnum,
   GameModeEnum,
   OpponentDifficultyEnum,
@@ -17,6 +18,12 @@ import {
   type StoredLiveSessionInfo,
   type StoredSessionState
 } from '../types';
+import {
+  createChessClock,
+  normalizeChessTimerRule,
+  serializeChessClock,
+  type SerializedChessClockSnapshot
+} from '../engine/chessClock';
 import {
   fromNullable,
   match,
@@ -36,6 +43,8 @@ export interface ChessStoreState {
   mode: GameModeEnum;
   difficulty: OpponentDifficultyEnum;
   allowUndo: boolean;
+  timerRule: ChessTimerRuleEnum;
+  clockState?: SerializedChessClockSnapshot;
   theme: ChessThemeEnum;
   useActionCam: boolean;
   gameStarted: boolean;
@@ -61,6 +70,8 @@ export const DEFAULT_CHESS_STORE_STATE: ChessStoreState = {
   mode: GameModeEnum.Minimax,
   difficulty: OpponentDifficultyEnum.Balanced,
   allowUndo: true,
+  timerRule: ChessTimerRuleEnum.None,
+  clockState: undefined,
   theme: ChessThemeEnum.GothicBasilica,
   useActionCam: true,
   gameStarted: false,
@@ -167,6 +178,8 @@ export class ChessStore {
           mode: this.state.mode,
           difficulty: this.state.difficulty,
           allowUndo: this.state.allowUndo,
+          timerRule: this.state.timerRule,
+          clockState: this.state.clockState,
           theme: this.state.theme,
           contrast: this.state.contrast,
           brightness: this.state.brightness,
@@ -230,6 +243,8 @@ export class ChessStore {
       mode: restoredMode,
       difficulty: fromNullable(saved.difficulty).getOrElse(OpponentDifficultyEnum.Balanced) as OpponentDifficultyEnum,
       allowUndo: fromNullable(saved.allowUndo).getOrElse(true),
+      timerRule: normalizeChessTimerRule(saved.timerRule),
+      clockState: saved.clockState,
       theme: fromNullable(saved.theme).getOrElse(ChessThemeEnum.GothicBasilica) as ChessThemeEnum,
       contrast: typeof saved.contrast === 'number' ? saved.contrast : this.state.contrast,
       brightness: typeof saved.brightness === 'number' ? saved.brightness : this.state.brightness,
@@ -276,6 +291,7 @@ export class ChessStore {
    * Starts a new game or resets the match, updating state and immediately persisting.
    */
   public async resetMatch(defaults?: Partial<ChessStoreState>): Promise<void> {
+    const nextTimerRule = defaults?.timerRule ?? this.state.timerRule;
     this.setState({
       fen: INITIAL_BOARD_FEN,
       history: [],
@@ -287,6 +303,7 @@ export class ChessStore {
       gameOverTitle: none(),
       gameOverSubtitle: none(),
       gameStarted: true,
+      clockState: serializeChessClock(createChessClock(nextTimerRule), false),
       ...defaults
     });
 

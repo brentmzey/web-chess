@@ -28,6 +28,10 @@ export interface RealtimeClientConfig {
     fen: string;
     turn: 'w' | 'b';
     status: string;
+    timerRule?: string;
+    whiteTimeMs?: number;
+    blackTimeMs?: number;
+    turnStartedAtMs?: number;
   }>;
   onPlayerJoined?: RealtimeEventHandler<{
     participantId: string;
@@ -41,6 +45,9 @@ export interface RealtimeClientConfig {
     status: string;
     winner: string | null;
     reason: string;
+    flaggedColor?: 'w' | 'b';
+    whiteTimeMs?: number;
+    blackTimeMs?: number;
   }>;
 }
 
@@ -243,6 +250,27 @@ export class RealtimeChessClient {
     );
   }
 
+  public async claimTimeout(): Promise<Result<{ session: unknown }, string>> {
+    const base = this.getBaseUrl();
+    return tryCatchAsync(
+      async () => {
+        const resp = await fetch(`${base}/api/sessions/${this.config.sessionId}/timeout`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${this.config.token}`
+          }
+        });
+
+        const body = (await resp.json()) as any;
+        if (!resp.ok) {
+          throw new Error(body.error || 'Failed to claim timeout');
+        }
+        return body;
+      },
+      toErrorString
+    );
+  }
+
   public async changeTheme(theme: string): Promise<Result<{ session: unknown }, string>> {
     const base = this.getBaseUrl();
     return tryCatchAsync(
@@ -272,6 +300,10 @@ export class RealtimeChessClient {
 
   public static async createSession(
     options: {
+      mode?: string;
+      timerRule?: string;
+      timeControlInitialSec?: number;
+      timeControlIncrementSec?: number;
       theme?: string;
       allowUndo?: boolean;
       creatorDisplayName?: string;

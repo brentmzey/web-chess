@@ -387,4 +387,26 @@ describe('ChessStore: Centralized Reactive State Store & Tab-Refresh Persistence
     expect(outcome.status).toBe(StorageLoadStatusEnum.Unreadable);
     expect(store.getState().fen).toBe(INITIAL_BOARD_FEN);
   });
+
+  it('encrypts and restores competitive timerRule and clockState across store hydration', async () => {
+    const writer = new ChessStore({
+      timerRule: 'blitz_3_2' as any,
+      clockState: {
+        rule: 'blitz_3_2' as any,
+        enabled: true,
+        whiteTimeMs: 174_000,
+        blackTimeMs: 180_000,
+        incrementMs: 2_000,
+        runningColor: 'w',
+        turnStartedAtMs: 50_000
+      }
+    });
+    expect((await writer.saveToStorage()).isSuccess()).toBe(true);
+
+    const reader = new ChessStore();
+    const outcome = await reader.loadFromStorage();
+    expect(outcome.status).toBe(StorageLoadStatusEnum.Restored);
+    expect(reader.getState().timerRule).toBe('blitz_3_2' as any);
+    expect(reader.getState().clockState?.whiteTimeMs).toBe(174_000);
+  });
 });

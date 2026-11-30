@@ -651,6 +651,77 @@
       ]
     },
     {
+      "name": "tbl_bar_sessions",
+      "type": "base",
+      "listRule": "",
+      "viewRule": "",
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "fields": [
+        { "name": "session_code", "type": "text", "required": true },
+        { "name": "status", "type": "text", "required": true },
+        { "name": "round_number", "type": "number", "required": false },
+        { "name": "showdown_leg", "type": "number", "required": false },
+        { "name": "shake_limit", "type": "number", "required": false },
+        { "name": "loser_name", "type": "text", "required": false },
+        { "name": "do_not_delete", "type": "bool", "required": false },
+        { "name": "created", "type": "autodate", "onCreate": true, "onUpdate": false },
+        { "name": "updated", "type": "autodate", "onCreate": true, "onUpdate": true }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_bar_session_code` ON `tbl_bar_sessions` (`session_code`)",
+        "CREATE INDEX `idx_bar_status` ON `tbl_bar_sessions` (`status`)",
+        "CREATE INDEX `idx_bar_do_not_delete` ON `tbl_bar_sessions` (`do_not_delete`)",
+        "CREATE INDEX `idx_bar_updated` ON `tbl_bar_sessions` (`updated`)",
+        "CREATE INDEX `idx_bar_cleanup_composite` ON `tbl_bar_sessions` (`do_not_delete`, `updated`, `status`)"
+      ]
+    },
+    {
+      "name": "tbl_archived_bar_snapshots",
+      "type": "base",
+      "listRule": "",
+      "viewRule": "",
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "fields": [
+        { "name": "txt_session_code", "type": "text", "required": true },
+        { "name": "txt_loser_name", "type": "text", "required": false },
+        { "name": "int_total_rounds", "type": "number", "required": false },
+        { "name": "bln_do_not_delete", "type": "bool", "required": false },
+        { "name": "json_snapshot_payload", "type": "json", "required": false },
+        { "name": "created", "type": "autodate", "onCreate": true, "onUpdate": false },
+        { "name": "updated", "type": "autodate", "onCreate": true, "onUpdate": true }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_snap_bar_code` ON `tbl_archived_bar_snapshots` (`txt_session_code`)",
+        "CREATE INDEX `idx_snap_bar_created` ON `tbl_archived_bar_snapshots` (`created`)"
+      ]
+    },
+    {
+      "name": "tbl_archived_bar_snapshots_history",
+      "type": "base",
+      "listRule": "",
+      "viewRule": "",
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "fields": [
+        { "name": "txt_session_code", "type": "text", "required": true },
+        { "name": "txt_loser_name", "type": "text", "required": false },
+        { "name": "int_total_rounds", "type": "number", "required": false },
+        { "name": "bln_do_not_delete", "type": "bool", "required": false },
+        { "name": "json_snapshot_payload", "type": "json", "required": false },
+        { "name": "created", "type": "autodate", "onCreate": true, "onUpdate": false },
+        { "name": "updated", "type": "autodate", "onCreate": true, "onUpdate": true }
+      ],
+      "indexes": [
+        "CREATE INDEX `idx_hist_snap_bar_code` ON `tbl_archived_bar_snapshots_history` (`txt_session_code`)",
+        "CREATE INDEX `idx_hist_snap_bar_created` ON `tbl_archived_bar_snapshots_history` (`created`)"
+      ]
+    },
+    {
       "name": "tbl_arcade_tables",
       "type": "base",
       "listRule": "",

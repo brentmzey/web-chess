@@ -8,6 +8,13 @@ import {
   type Result
 } from '../../utils/fp';
 import { currentEpochMs } from '../../utils/dateTime';
+import {
+  getChessTimerPreset,
+  normalizeChessGameMode,
+  normalizeChessTimerRule,
+  resolveTimerRuleFromSeconds
+} from '../../engine/chessClock';
+import { GameModeEnum } from '../../types';
 import type { SanctuaryDatabase } from './database';
 import type {
   ChatMessageRecord,
@@ -108,6 +115,8 @@ export class SessionRepository {
   public createSession(session: {
     id?: string;
     sessionCode: string;
+    mode?: string;
+    timerRule?: string;
     theme?: string;
     allowUndo?: boolean;
     timeControlInitialSec?: number | null;
@@ -117,29 +126,50 @@ export class SessionRepository {
     return tryCatch(() => {
       const id = session.id || randomUUID();
       const now = currentEpochMs();
+      const mode = session.mode ? normalizeChessGameMode(session.mode) : GameModeEnum.Live;
+      const explicitRule = session.timerRule !== undefined ? normalizeChessTimerRule(session.timerRule) : undefined;
+      const preset = explicitRule !== undefined ? getChessTimerPreset(explicitRule) : undefined;
+      const initialSec =
+        session.timeControlInitialSec !== undefined
+          ? session.timeControlInitialSec
+          : preset && preset.initialSec > 0
+            ? preset.initialSec
+            : null;
+      const incrementSec =
+        session.timeControlIncrementSec !== undefined
+          ? session.timeControlIncrementSec
+          : preset
+            ? preset.incrementSec
+            : 0;
+      const resolvedRule =
+        explicitRule ?? resolveTimerRuleFromSeconds(initialSec ?? undefined, incrementSec);
+      const initialMs = initialSec ? initialSec * 1000 : null;
+
       const insert = this.db.prepare(`
         INSERT INTO game_sessions (
           id, session_code, status, current_fen, turn, move_count,
-          theme, allow_undo, time_control_initial_sec, time_control_increment_sec,
-          white_time_remaining_ms, black_time_remaining_ms, do_not_delete, created_at, updated_at
+          mode, timer_rule, theme, allow_undo,
+          time_control_initial_sec, time_control_increment_sec,
+          white_time_remaining_ms, black_time_remaining_ms, turn_started_at_ms,
+          termination_reason, do_not_delete, created_at, updated_at
         ) VALUES (
           ?, ?, 'pending', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'w', 0,
           ?, ?, ?, ?,
-          ?, ?, ?, ?, ?
+          ?, ?,
+          ?, ?, 0,
+          '', ?, ?, ?
         )
       `);
-
-      const initialMs = session.timeControlInitialSec
-        ? session.timeControlInitialSec * 1000
-        : null;
 
       insert.run(
         id,
         session.sessionCode,
+        mode,
+        resolvedRule,
         session.theme || 'gothic-basilica',
         session.allowUndo ? 1 : 0,
-        session.timeControlInitialSec ?? null,
-        session.timeControlIncrementSec ?? 0,
+        initialSec,
+        incrementSec,
         initialMs,
         initialMs,
         session.doNotDelete ? 1 : 0,
@@ -185,30 +215,51 @@ export class SessionRepository {
     }, toErrorString);
   }
 
-  public updateSessionStatus(
-    sessionId: string,
-    status: SessionStatus,
-    winner: 'w' | 'b' | 'draw' | null = null,
-    endedAt: number | null = null
-  ): Result<void, string> {
+  public updateSessionStatus(sessionId: string,
+                             status: SessionStatus,
+                             winner: 'w' | 'b' | 'draw' | null = null,
+                             endedAt: number | null = null,
+                             terminationReason: string = '',
+                             whiteTimeRemainingMs?: number | null,
+                             blackTimeRemainingMs?: number | null,
+                             turnStartedAtMs?: number): Result<void, string> {
     return tryCatch(() => {
       const now = currentEpochMs();
       this.db
-        .prepare(
-          'UPDATE game_sessions SET status = ?, winner = ?, ended_at = ?, updated_at = ? WHERE id = ?'
-        )
-        .run(status, winner, endedAt, now, sessionId);
+        .prepare(`
+          UPDATE game_sessions
+          SET status = ?,
+              winner = ?,
+              ended_at = ?,
+              termination_reason = CASE WHEN ? != '' THEN ? ELSE termination_reason END,
+              white_time_remaining_ms = COALESCE(?, white_time_remaining_ms),
+              black_time_remaining_ms = COALESCE(?, black_time_remaining_ms),
+              turn_started_at_ms = COALESCE(?, turn_started_at_ms),
+              updated_at = ?
+          WHERE id = ?
+        `)
+        .run(
+          status,
+          winner,
+          endedAt,
+          terminationReason,
+          terminationReason,
+          whiteTimeRemainingMs ?? null,
+          blackTimeRemainingMs ?? null,
+          turnStartedAtMs ?? null,
+          now,
+          sessionId
+        );
     }, toErrorString);
   }
 
-  public updateSessionBoard(
-    sessionId: string,
-    fen: string,
-    turn: 'w' | 'b',
-    moveCount: number,
-    whiteTimeRemainingMs: number | null = null,
-    blackTimeRemainingMs: number | null = null
-  ): Result<void, string> {
+  public updateSessionBoard(sessionId: string,
+                            fen: string,
+                            turn: 'w' | 'b',
+                            moveCount: number,
+                            whiteTimeRemainingMs: number | null = null,
+                            blackTimeRemainingMs: number | null = null,
+                            turnStartedAtMs: number | null = null): Result<void, string> {
     return tryCatch(() => {
       const now = currentEpochMs();
       this.db
@@ -217,10 +268,20 @@ export class SessionRepository {
           SET current_fen = ?, turn = ?, move_count = ?,
               white_time_remaining_ms = COALESCE(?, white_time_remaining_ms),
               black_time_remaining_ms = COALESCE(?, black_time_remaining_ms),
+              turn_started_at_ms = COALESCE(?, turn_started_at_ms),
               updated_at = ?
           WHERE id = ?
         `)
-        .run(fen, turn, moveCount, whiteTimeRemainingMs, blackTimeRemainingMs, now, sessionId);
+        .run(
+          fen,
+          turn,
+          moveCount,
+          whiteTimeRemainingMs,
+          blackTimeRemainingMs,
+          turnStartedAtMs,
+          now,
+          sessionId
+        );
     }, toErrorString);
   }
 
@@ -698,13 +759,22 @@ export class SessionRepository {
       // Re-create session
       const now = currentEpochMs();
       const restoredFen = (sess as any).current_fen || (sess as any).fen || snap.txt_final_fen;
+      const restoredMode = sess.mode ? normalizeChessGameMode(sess.mode) : GameModeEnum.Live;
+      const restoredRule = sess.timer_rule
+        ? normalizeChessTimerRule(sess.timer_rule)
+        : resolveTimerRuleFromSeconds(
+            sess.time_control_initial_sec ?? undefined,
+            sess.time_control_increment_sec ?? 0
+          );
       this.db
         .prepare(`
           INSERT OR REPLACE INTO game_sessions (
             id, session_code, status, current_fen, turn, move_count,
-            theme, allow_undo, time_control_initial_sec, time_control_increment_sec,
-            white_time_remaining_ms, black_time_remaining_ms, winner, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            mode, timer_rule, theme, allow_undo,
+            time_control_initial_sec, time_control_increment_sec,
+            white_time_remaining_ms, black_time_remaining_ms, turn_started_at_ms,
+            winner, termination_reason, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           sess.id,
@@ -713,13 +783,17 @@ export class SessionRepository {
           restoredFen,
           sess.turn || 'w',
           (sess as any).move_count || 0,
+          restoredMode,
+          restoredRule,
           sess.theme || 'gothic-basilica',
           sess.allow_undo ? 1 : 0,
           sess.time_control_initial_sec ?? null,
           sess.time_control_increment_sec ?? 0,
           sess.white_time_remaining_ms ?? null,
           sess.black_time_remaining_ms ?? null,
+          sess.turn_started_at_ms ?? 0,
           sess.winner || null,
+          sess.termination_reason || '',
           sess.created_at || now,
           now
         );

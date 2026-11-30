@@ -8,7 +8,7 @@ import {
   type GameMode
 } from '../src/types';
 import { UIController, liveTurnLabel } from '../src/ui/uiController';
-import { failure, success } from '../src/utils/fp';
+import { failure, none, some, success } from '../src/utils/fp';
 
 class MockElement {
   public className: string = '';
@@ -616,6 +616,101 @@ describe('UIController Functional State, Difficulty Badges, Undo Lock, Storage A
     expect((domElements['wake-lock-checkbox'] as any).disabled).toBe(true);
     expect(domElements['wake-lock-pregame-badge'].textContent).toBe('UNSUPPORTED');
     expect(domElements['wake-lock-pregame-badge'].className).toContain('bg-red-400/20');
+  });
+
+  it('renders competitive chess clocks across urgency states and timeout/resignation game-over modals', () => {
+    domElements['timer-mode-badge'] = new MockElement();
+    domElements['chess-clock-hud'] = new MockElement();
+    domElements['clock-white-card'] = new MockElement();
+    domElements['clock-black-card'] = new MockElement();
+    domElements['clock-white-time'] = new MockElement();
+    domElements['clock-black-time'] = new MockElement();
+    domElements['clock-preset-badge'] = new MockElement();
+
+    const ui = new UIController();
+    const chess = new Chess();
+
+    // 1. Disabled clock hides HUD and badge
+    ui.updateChessClock(
+      {
+        enabled: false,
+        rule: 'none' as any,
+        whiteRemainingMs: 0,
+        blackRemainingMs: 0,
+        whiteFormatted: '∞',
+        blackFormatted: '∞',
+        whiteUrgency: 'calm' as any,
+        blackUrgency: 'calm' as any,
+        runningColor: none(),
+        flaggedColor: none()
+      },
+      'UNLIMITED'
+    );
+    expect(domElements['chess-clock-hud'].classList.contains('hidden')).toBe(true);
+    expect(domElements['timer-mode-badge'].classList.contains('hidden')).toBe(true);
+
+    // 2. Active White calm + Black warning, then Black critical + White flagged
+    ui.updateChessClock(
+      {
+        enabled: true,
+        rule: 'blitz_3_2' as any,
+        whiteRemainingMs: 120_000,
+        blackRemainingMs: 22_000,
+        whiteFormatted: '02:00',
+        blackFormatted: '00:22',
+        whiteUrgency: 'calm' as any,
+        blackUrgency: 'warning' as any,
+        runningColor: some('w' as const),
+        flaggedColor: none()
+      },
+      '3+2 BLITZ'
+    );
+    expect(domElements['chess-clock-hud'].classList.contains('hidden')).toBe(false);
+    expect(domElements['clock-preset-badge'].textContent).toBe('3+2 BLITZ');
+    expect(domElements['clock-white-time'].textContent).toBe('02:00');
+    expect(domElements['clock-black-time'].textContent).toBe('00:22');
+    expect(domElements['clock-white-card'].className).toContain('border-amber-300/80');
+    expect(domElements['clock-black-card'].className).toContain('border-amber-400/40');
+
+    ui.updateChessClock(
+      {
+        enabled: true,
+        rule: 'bullet_1_0' as any,
+        whiteRemainingMs: 0,
+        blackRemainingMs: 6_400,
+        whiteFormatted: '0:00.0',
+        blackFormatted: '0:06.4',
+        whiteUrgency: 'flagged' as any,
+        blackUrgency: 'critical' as any,
+        runningColor: some('b' as const),
+        flaggedColor: some('w' as const)
+      },
+      '1+0 BULLET'
+    );
+    expect(domElements['clock-white-card'].className).toContain('border-red-500/90');
+    expect(domElements['clock-black-card'].className).toContain('animate-pulse');
+
+    // 3. Game Over modal timeout, FIDE insufficient material draw, and resignation variants
+    ui.showGameOver(chess, false, undefined, {
+      reason: 'timeout',
+      winner: 'w',
+      flaggedColor: 'b'
+    });
+    expect(domElements['gameover-title'].textContent).toBe('TIME FORFEIT');
+    expect(domElements['gameover-subtitle'].textContent).toContain('White Marble wins on the clock');
+
+    ui.showGameOver(chess, true, 'SANCT-9999', {
+      reason: 'timeout_insufficient_material',
+      winner: 'draw'
+    });
+    expect(domElements['gameover-title'].textContent).toContain('TIMEOUT vs INSUFFICIENT MATERIAL');
+
+    ui.showGameOver(chess, true, 'SANCT-9999', {
+      reason: 'resignation',
+      winner: 'b'
+    });
+    expect(domElements['gameover-title'].textContent).toBe('RESIGNATION');
+    expect(domElements['gameover-subtitle'].textContent).toContain('Black Obsidian triumphs');
   });
 });
 

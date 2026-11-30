@@ -25,13 +25,32 @@ CREATE TABLE IF NOT EXISTS game_sessions (
     current_fen VARCHAR(128) NOT NULL DEFAULT 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
     turn VARCHAR(1) NOT NULL DEFAULT 'w' CHECK (turn IN ('w', 'b')),
     move_count INTEGER NOT NULL DEFAULT 0,
+    mode VARCHAR(32) NOT NULL DEFAULT 'live' CHECK (
+        mode IN ('pass-and-play', 'minimax', 'micro-neural', 'gemini-nano', 'live')
+    ),
+    timer_rule VARCHAR(32) NOT NULL DEFAULT 'none' CHECK (
+        timer_rule IN (
+            'none',
+            'bullet_1_0',
+            'bullet_2_1',
+            'blitz_3_0',
+            'blitz_3_2',
+            'blitz_5_0',
+            'blitz_5_3',
+            'rapid_10_0',
+            'rapid_15_10',
+            'classical_30_0'
+        )
+    ),
     theme VARCHAR(64) NOT NULL DEFAULT 'gothic-basilica',
     allow_undo BOOLEAN NOT NULL DEFAULT FALSE,
     time_control_initial_sec INTEGER,
     time_control_increment_sec INTEGER NOT NULL DEFAULT 0,
     white_time_remaining_ms BIGINT,
     black_time_remaining_ms BIGINT,
+    turn_started_at_ms BIGINT NOT NULL DEFAULT 0,
     winner VARCHAR(4) CHECK (winner IN ('w', 'b', 'draw')),
+    termination_reason VARCHAR(64) NOT NULL DEFAULT '',
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL,
     ended_at BIGINT

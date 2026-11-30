@@ -1,4 +1,6 @@
 import type * as THREE from 'three';
+import type { ChessTimerRuleEnum } from '../constants/gameEnums';
+import type { SerializedChessClockSnapshot } from '../engine/chessClock';
 
 export type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
 export type PieceColor = 'w' | 'b';
@@ -135,6 +137,19 @@ export type ChessTheme =
   | 'astral-observatory'
   | 'crimson-inquisition';
 
+export type ChessTimerRule =
+  | ChessTimerRuleEnum
+  | 'none'
+  | 'bullet_1_0'
+  | 'bullet_2_1'
+  | 'blitz_3_0'
+  | 'blitz_3_2'
+  | 'blitz_5_0'
+  | 'blitz_5_3'
+  | 'rapid_10_0'
+  | 'rapid_15_10'
+  | 'classical_30_0';
+
 export interface ThemeConfig {
   id: ChessThemeEnum;
   label: string;
@@ -188,6 +203,7 @@ export interface StoredLiveSessionInfo {
   role: 'white' | 'black' | 'spectator';
   playerName?: string;
   doNotDelete?: boolean;
+  timerRule?: ChessTimerRuleEnum;
 }
 
 export interface StoredSessionState {
@@ -198,6 +214,8 @@ export interface StoredSessionState {
   mode: GameMode;
   difficulty: OpponentDifficulty;
   allowUndo: boolean;
+  timerRule?: ChessTimerRule;
+  clockState?: SerializedChessClockSnapshot;
   theme?: ChessTheme;
   contrast: number;
   brightness: number;

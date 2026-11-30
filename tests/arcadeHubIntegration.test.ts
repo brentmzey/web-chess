@@ -354,8 +354,8 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
     expect(suspendCalled).toBe(true);
   });
 
-  it('validates comprehensive real-life game rules repository for all 9 arcade games', () => {
-    const requiredKeys = ['chess', 'blackjack', 'poker', 'skipbo', 'phase10', 'uno', 'avalon', 'set', 'solitaire'];
+  it('validates comprehensive real-life game rules repository for all 10 arcade games', () => {
+    const requiredKeys = ['bardice', 'chess', 'blackjack', 'poker', 'skipbo', 'phase10', 'uno', 'avalon', 'set', 'solitaire'];
     expect(Object.keys(ARCADE_GAME_RULES).sort()).toEqual(requiredKeys.sort());
 
     for (const key of requiredKeys) {
@@ -539,6 +539,7 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
       };
 
       const testGameCodes = [
+        { game: 'Wisconsin Bar Dice', code: 'BAR-TEST' },
         { game: 'Blackjack', code: 'BJK-TEST' },
         { game: 'Poker', code: 'POKER-TEST' },
         { game: 'Skip-Bo', code: 'SKIP-TEST' },
@@ -570,6 +571,7 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
   it('manages theater modal open/close lifecycle and display classes across all arcade games', () => {
     const modals: Record<string, MockElement> = {
       'arcade-hub-modal': new MockElement(),
+      'bardice-modal': new MockElement(),
       'blackjack-modal': new MockElement(),
       'poker-modal': new MockElement(),
       'skipbo-modal': new MockElement(),
@@ -591,6 +593,7 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
 
       // Verify each arcade game can be shown and hidden cleanly with flex displayClass
       const games = [
+        { name: 'BarDice', show: () => ui.showBarDice(), hide: () => ui.hideBarDice(), isVis: () => ui.isBarDiceVisible(), el: modals['bardice-modal']! },
         { name: 'Blackjack', show: () => ui.showBlackjack(), hide: () => ui.hideBlackjack(), isVis: () => ui.isBlackjackVisible(), el: modals['blackjack-modal']! },
         { name: 'Poker', show: () => ui.showPoker(), hide: () => ui.hidePoker(), isVis: () => ui.isPokerVisible(), el: modals['poker-modal']! },
         { name: 'Skip-Bo', show: () => ui.showSkipBo(), hide: () => ui.hideSkipBo(), isVis: () => ui.isSkipBoVisible(), el: modals['skipbo-modal']! },
@@ -699,7 +702,7 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
     const html = readFileSync(resolve(__dirname, '../index.html'), 'utf8');
     const main = readFileSync(resolve(__dirname, '../src/main.ts'), 'utf8');
     const resetTargets: Record<string, string> = {
-      bjk: 'bjk-seats-select', poker: 'poker-seats-select', skipbo: 'skipbo-seats-select', phase10: 'phase10-seats-select',
+      bardice: 'bardice-seats-select', bjk: 'bjk-seats-select', poker: 'poker-seats-select', skipbo: 'skipbo-seats-select', phase10: 'phase10-seats-select',
       uno: 'uno-seats-select', avalon: 'avalon-seats-select', set: 'set-seats-select', solitaire: 'solitaire-btn-new'
     };
     Object.entries(resetTargets).forEach(([game, target]) => {
@@ -707,5 +710,12 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
       expect(html).toContain(`id="${target}"`);
       expect(main).toContain(`${game}: () => domById`);
     });
+
+    // Confirm Wisconsin Bar Dice appears FIRST at the top of #arcade-hub-games-grid before Wizard's Chess 3D
+    const hubGridIdx = html.indexOf('id="arcade-hub-games-grid"');
+    const barDiceHubIdx = html.indexOf('data-game-ai="bardice"', hubGridIdx);
+    const chessHubIdx = html.indexOf('data-game-ai="chess"', hubGridIdx);
+    expect(barDiceHubIdx).toBeGreaterThan(hubGridIdx);
+    expect(barDiceHubIdx).toBeLessThan(chessHubIdx);
   });
 });

@@ -665,20 +665,113 @@ describe('PocketHost hook registration', () => {
     expect(saved).toBe(true);
   });
 
-  it('fans out game_moves side effects after saving, tolerating non-fatal hook errors', () => {
-    const order: string[] = [];
-    const lib = {
+  it('initializes chess session clocks on creation and fans out timed game_moves with increments and flag detection', () => {
+    const lib = loadLib();
+    const app = createApp(fullSchema());
+
+    // 1. Hook registration on game_sessions & game_moves
+    const hookOrder: string[] = [];
+    const mockHookLib = {
+      initializeChessSessionClock: () => hookOrder.push('init_clock'),
       recordChessMoveSideEffects: () => {
-        order.push('fanout');
+        hookOrder.push('fanout');
         throw new Error('soft chess fanout failure');
       }
     };
-    const { sandbox, registered } = sandboxFor(lib);
+    const { sandbox, registered } = sandboxFor(mockHookLib);
     vm.runInNewContext(tablesSource, sandbox);
 
-    const [handler, collection] = registered.create[2];
-    expect(collection).toBe('game_moves');
-    expect(() => handler({ app: {}, record: {}, next: () => order.push('save') })).not.toThrow();
-    expect(order).toEqual(['save', 'fanout']);
+    const [sessHandler, sessCollection] = registered.create[2];
+    expect(sessCollection).toBe('game_sessions');
+    sessHandler({ app: {}, record: {}, next: () => hookOrder.push('save_sess') });
+    expect(hookOrder).toEqual(['init_clock', 'save_sess']);
+
+    const [moveHandler, moveCollection] = registered.create[3];
+    expect(moveCollection).toBe('game_moves');
+    expect(() => moveHandler({ app: {}, record: {}, next: () => hookOrder.push('save_move') })).not.toThrow();
+    expect(hookOrder).toEqual(['init_clock', 'save_sess', 'save_move', 'fanout']);
+
+    // Soft error tolerance in initializeChessSessionClock hook wrapper
+    const throwingSessSandbox = sandboxFor({
+      initializeChessSessionClock: () => { throw new Error('clock init err'); }
+    });
+    vm.runInNewContext(tablesSource, throwingSessSandbox.sandbox);
+    let sessSaved = false;
+    expect(() => throwingSessSandbox.registered.create[2][0]({ app: {}, record: {}, next: () => { sessSaved = true; } })).not.toThrow();
+    expect(sessSaved).toBe(true);
+
+    // 2. Real initializeChessSessionClock + timed recordChessMoveSideEffects
+    const timedSess = app.insert('game_sessions', {
+      id: 'sess_timed',
+      session_code: 'SANCT-TIME',
+      mode: 'INVALID_MODE',
+      timer_rule: 'blitz_3_2',
+      ply: 0
+    });
+    lib.initializeChessSessionClock(timedSess);
+    expect(timedSess.data.mode).toBe('live');
+    expect(timedSess.data.timer_rule).toBe('blitz_3_2');
+    expect(timedSess.data.white_time_ms).toBe(180_000);
+    expect(timedSess.data.black_time_ms).toBe(180_000);
+    expect(timedSess.data.turn_started_at_ms).toBe(0);
+
+    const untimedSess = app.insert('game_sessions', {
+      id: 'sess_untimed',
+      session_code: 'SANCT-FREE',
+      mode: 'minimax',
+      timer_rule: 'unknown',
+      white_time_ms: 999
+    });
+    lib.initializeChessSessionClock(untimedSess);
+    expect(untimedSess.data.mode).toBe('minimax');
+    expect(untimedSess.data.timer_rule).toBe('none');
+    expect(untimedSess.data.white_time_ms).toBe(0);
+
+    // Move 1 arms Black's clock
+    const m1 = app.insert('game_moves', {
+      session: 'sess_timed',
+      ply: 1,
+      color: 'w',
+      from_sq: 'e2',
+      to_sq: 'e4',
+      san: 'e4',
+      fen_after: 'fen1'
+    });
+    lib.recordChessMoveSideEffects(app, m1);
+    expect(timedSess.data.turn_started_at_ms).toBeGreaterThan(0);
+
+    // Move 2 by Black after 4s -> 180_000 - 4_000 + 2_000 = 178_000 (+/- a few ms of wall clock)
+    timedSess.data.turn_started_at_ms = Date.now() - 4_000;
+    const m2 = app.insert('game_moves', {
+      session: 'sess_timed',
+      ply: 2,
+      color: 'b',
+      from_sq: 'e7',
+      to_sq: 'e5',
+      san: 'e5',
+      fen_after: 'fen2'
+    });
+    lib.recordChessMoveSideEffects(app, m2);
+    expect(timedSess.data.black_time_ms).toBeGreaterThan(177_500);
+    expect(timedSess.data.black_time_ms).toBeLessThanOrEqual(178_000);
+
+    // Move 3 arrives AFTER White's 180s bank expired -> server emits game_over timeout!
+    timedSess.data.turn_started_at_ms = Date.now() - 200_000;
+    const m3 = app.insert('game_moves', {
+      session: 'sess_timed',
+      ply: 3,
+      color: 'w',
+      from_sq: 'g1',
+      to_sq: 'f3',
+      san: 'Nf3',
+      fen_after: 'fen3'
+    });
+    lib.recordChessMoveSideEffects(app, m3);
+    expect(timedSess.data.status).toBe('completed');
+    expect(timedSess.data.termination_reason).toBe('timeout');
+    expect(timedSess.data.winner).toBe('b');
+    expect(timedSess.data.white_time_ms).toBe(0);
+    const events = app.rows.get('session_events');
+    expect(events[events.length - 1].data.event_type).toBe('game_over');
   });
 });

@@ -48,5 +48,10 @@ id_rsa*
 id_ed25519*
 
 
-# Local Bun server SQLite database (bun run server)
+# Local Bun server SQLite database (bun run server) & PocketBase CLI scratch files
 sanctuary_chess.db*
+pb_data/
+pb_cache/
+/types.d.ts
+pocketone.yaml
+

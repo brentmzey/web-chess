@@ -157,6 +157,9 @@ describe('RealtimeChessClient Browser SSE Subscriber & REST Mutations', () => {
       if (u.includes('/theme')) {
         return new Response(JSON.stringify({ session: { theme: 'emerald-citadel' } }), { status: 200 });
       }
+      if (u.includes('/timeout')) {
+        return new Response(JSON.stringify({ session: { status: 'timeout' } }), { status: 200 });
+      }
       return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
     }) as any;
 
@@ -175,6 +178,9 @@ describe('RealtimeChessClient Browser SSE Subscriber & REST Mutations', () => {
 
     const themeRes = await client.changeTheme('emerald-citadel');
     expect(themeRes.isSuccess()).toBe(true);
+
+    const timeoutRes = await client.claimTimeout();
+    expect(timeoutRes.isSuccess()).toBe(true);
   });
 
   it('provides static factory methods for creating, joining, and fetching sessions', async () => {
@@ -209,6 +215,7 @@ describe('RealtimeChessClient Browser SSE Subscriber & REST Mutations', () => {
     expect((await errClient.submitMove('e4')).isFailure()).toBe(true);
     expect((await errClient.resign()).isFailure()).toBe(true);
     expect((await errClient.changeTheme('theme')).isFailure()).toBe(true);
+    expect((await errClient.claimTimeout()).isFailure()).toBe(true);
     expect((await RealtimeChessClient.createSession({}, 'http://localhost:3000')).isFailure()).toBe(true);
     expect((await RealtimeChessClient.joinSession({ sessionCode: 'c', displayName: 'd' }, 'http://localhost:3000')).isFailure()).toBe(true);
     expect((await RealtimeChessClient.fetchSession('s1', 'http://localhost:3000')).isFailure()).toBe(true);

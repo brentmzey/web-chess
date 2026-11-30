@@ -28,7 +28,7 @@ export default defineConfig({
         manualChunks: {
           three: ['three'],
           chess: ['chess.js'],
-          vendor: ['zod', 'tslog', 'dayjs']
+          vendor: ['zod', 'tslog', 'dayjs', 'gsap']
         }
       }
     }

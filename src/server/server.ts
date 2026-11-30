@@ -155,6 +155,8 @@ export class SanctuaryRealtimeServer {
       if (method === 'POST' && pathname === '/api/sessions') {
         const body = (await req.json().catch(fallbackEmpty)) as Record<string, unknown>;
         const res = this.service.createSession({
+          mode: typeof body.mode === 'string' ? body.mode : undefined,
+          timerRule: typeof body.timerRule === 'string' ? body.timerRule : undefined,
           theme: typeof body.theme === 'string' ? body.theme : undefined,
           allowUndo: typeof body.allowUndo === 'boolean' ? body.allowUndo : undefined,
           timeControlInitialSec:
@@ -290,6 +292,19 @@ export class SanctuaryRealtimeServer {
         const sessionId = resignMatch[1]!;
         const token = extractToken();
         const res = this.service.resign(sessionId, token);
+
+        return res.match({
+          Ok: session => json({ session }, 200),
+          Err: badRequest
+        });
+      }
+
+      // 6b. POST /api/sessions/:id/timeout -> Claim authoritative clock timeout
+      const timeoutMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/timeout$/);
+      if (method === 'POST' && timeoutMatch) {
+        const sessionId = timeoutMatch[1]!;
+        const token = extractToken();
+        const res = this.service.claimTimeout(sessionId, token);
 
         return res.match({
           Ok: session => json({ session }, 200),

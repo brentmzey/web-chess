@@ -1054,6 +1054,194 @@ export class MultiGameService {
   }
 
   // ==========================================================================
+  // 8B. WISCONSIN BAR DICE OBSERVABILITY & OPERATIONS (tbl_bar_*)
+  // ==========================================================================
+
+  public createBarDiceSession(sessionCode: string,
+                              doNotDelete: boolean = false): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_bar_sessions
+             (id, session_code, status, round_number, showdown_leg, shake_limit, do_not_delete, created_at, updated_at)
+             VALUES (?, ?, 'elimination', 1, 1, 3, ?, ?, ?)`
+          )
+          .run(id, sessionCode, doNotDelete ? 1 : 0, now, now);
+
+        logger.info(`[SERVER_SIDE] [BAR_TRACE] Created Wisconsin Bar Dice session ${sessionCode} (${id})`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_BAR_CREATE_SESSION',
+          message: `Failed to create Wisconsin Bar Dice session: ${String(err)}`,
+          data: { game: 'bardice', sessionCode, doNotDelete },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public registerBarDiceSeat(sessionId: string,
+                             seatNumber: number,
+                             playerId: string,
+                             playerName: string,
+                             isBot: boolean = false): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT OR REPLACE INTO tbl_bar_seats
+             (id, session_id, seat_number, player_id, player_name, is_bot, seat_status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`
+          )
+          .run(id, sessionId, seatNumber, playerId, playerName, isBot ? 1 : 0, now, now);
+
+        logger.info(`[SERVER_SIDE] [BAR_TRACE] Seat ${seatNumber} registered for Bar Dice ${sessionId}: ${playerName}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_BAR_REGISTER_SEAT',
+          message: `Failed to register Wisconsin Bar Dice seat: ${String(err)}`,
+          data: { game: 'bardice', sessionId, seatNumber, playerId, playerName, isBot },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public recordBarDiceMove(sessionId: string,
+                           moveSeq: number,
+                           playerId: string,
+                           actionType: string,
+                           diceJson: string,
+                           score: number,
+                           shakesUsed: number): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_bar_moves
+             (id, session_id, move_seq, player_id, action_type, dice_json, score, shakes_used, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionId, moveSeq, playerId, actionType, diceJson, score, shakesUsed, now);
+
+        logger.info(`[SERVER_SIDE] [BAR_TRACE] Move #${moveSeq} (${actionType}) recorded for Bar Dice ${sessionId}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_BAR_RECORD_MOVE',
+          message: `Failed to record Wisconsin Bar Dice move: ${String(err)}`,
+          data: { game: 'bardice', sessionId, moveSeq, playerId, actionType, score, shakesUsed },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public recordBarDiceEvent(sessionId: string,
+                            eventSeq: number,
+                            eventType: string,
+                            payloadJson: string): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_bar_events
+             (id, session_id, event_seq, event_type, payload_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionId, eventSeq, eventType, payloadJson, now);
+
+        logger.info(`[SERVER_SIDE] [BAR_TRACE] Event #${eventSeq} (${eventType}) recorded for Bar Dice ${sessionId}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_BAR_RECORD_EVENT',
+          message: `Failed to record Wisconsin Bar Dice event: ${String(err)}`,
+          data: { game: 'bardice', sessionId, eventSeq, eventType },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public archiveBarDiceSnapshot(sessionCode: string,
+                                loserName: string,
+                                totalRounds: number,
+                                doNotDelete: boolean,
+                                payloadJson: string): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT OR REPLACE INTO tbl_archived_bar_snapshots
+             (id, txt_session_code, txt_loser_name, int_total_rounds, bln_do_not_delete, json_snapshot_payload, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionCode, loserName, totalRounds, doNotDelete ? 1 : 0, payloadJson, now);
+
+        logger.info(`[SERVER_SIDE] [BAR_TRACE] Archived snapshot for ${sessionCode} into tbl_archived_bar_snapshots`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_BAR_ARCHIVE_SNAPSHOT',
+          message: `Failed to archive Wisconsin Bar Dice snapshot: ${String(err)}`,
+          data: { game: 'bardice', sessionCode, loserName, totalRounds, doNotDelete },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public migrateBarDiceSnapshotsToHistory(): Result<number, DatabaseError> {
+    return tryCatch(
+      () => {
+        const migratedCount = this.db.transaction(() => {
+          const insertStmt = this.db.prepare(
+            `INSERT INTO tbl_archived_bar_snapshots_history
+             (id, txt_session_code, txt_loser_name, int_total_rounds, bln_do_not_delete, json_snapshot_payload, created_at)
+             SELECT id, txt_session_code, txt_loser_name, int_total_rounds, bln_do_not_delete, json_snapshot_payload, created_at
+             FROM tbl_archived_bar_snapshots`
+          );
+          const deleteStmt = this.db.prepare(`DELETE FROM tbl_archived_bar_snapshots`);
+
+          const result = insertStmt.run();
+          deleteStmt.run();
+          return result.changes;
+        })();
+
+        logger.info(`[SERVER_SIDE] [BAR_TRACE] Migrated ${migratedCount} snapshots to tbl_archived_bar_snapshots_history`);
+        return migratedCount;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_BAR_MIGRATE_HISTORY',
+          message: `Failed to migrate Wisconsin Bar Dice snapshots to history: ${String(err)}`,
+          data: { game: 'bardice' },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  // ==========================================================================
   // 9. UNIVERSAL MULTI-GAME STALE SESSION PRUNER (3+ DAYS OLD & do_not_delete = 0)
   // ==========================================================================
 
@@ -1076,7 +1264,8 @@ export class MultiGameService {
           poker: [],
           skipbo: [],
           set: [],
-          solitaire: []
+          solitaire: [],
+          bardice: []
         };
 
         const tableConfigs = [
@@ -1135,6 +1324,13 @@ export class MultiGameService {
             snapshotSql: `INSERT OR REPLACE INTO tbl_archived_sol_snapshots
               (id, txt_session_code, txt_player_name, int_score, int_moves_count, bln_do_not_delete, json_snapshot_payload, created_at)
               VALUES (?, ?, 'stale_pruned', 0, 0, 0, ?, ?)`
+          },
+          {
+            game: 'bardice',
+            sessionTable: 'tbl_bar_sessions',
+            snapshotSql: `INSERT OR REPLACE INTO tbl_archived_bar_snapshots
+              (id, txt_session_code, txt_loser_name, int_total_rounds, bln_do_not_delete, json_snapshot_payload, created_at)
+              VALUES (?, ?, 'stale_pruned', 1, 0, ?, ?)`
           }
         ] as const;
 

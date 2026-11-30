@@ -50,6 +50,7 @@ export const CARD_VALUES: readonly CardValueEnum[] = [
 ];
 
 export enum ArcadeGameEnum {
+  BarDice = 'bardice',
   Chess = 'chess',
   Blackjack = 'blackjack',
   Avalon = 'avalon',
@@ -62,6 +63,7 @@ export enum ArcadeGameEnum {
 }
 
 export enum GameCodePrefixEnum {
+  BarDice = 'BAR-',
   Sanctuary = 'SANCT-',
   Blackjack = 'BJK-',
   Avalon = 'AVALON-',
@@ -138,6 +140,73 @@ export enum LiveRoleEnum {
   White = 'white',
   Black = 'black',
   Spectator = 'spectator'
+}
+
+// ============================================================================
+// CHESS COMPETITIVE TIMER & SESSION ENUMS
+// ============================================================================
+
+export enum ChessTimerRuleEnum {
+  None = 'none',
+  Bullet1m = 'bullet_1_0',
+  Bullet2m1s = 'bullet_2_1',
+  Blitz3m = 'blitz_3_0',
+  Blitz3m2s = 'blitz_3_2',
+  Blitz5m = 'blitz_5_0',
+  Blitz5m3s = 'blitz_5_3',
+  Rapid10m = 'rapid_10_0',
+  Rapid15m10s = 'rapid_15_10',
+  Classical30m = 'classical_30_0'
+}
+
+export const CHESS_TIMER_RULES: readonly ChessTimerRuleEnum[] = Object.freeze([
+  ChessTimerRuleEnum.None,
+  ChessTimerRuleEnum.Bullet1m,
+  ChessTimerRuleEnum.Bullet2m1s,
+  ChessTimerRuleEnum.Blitz3m,
+  ChessTimerRuleEnum.Blitz3m2s,
+  ChessTimerRuleEnum.Blitz5m,
+  ChessTimerRuleEnum.Blitz5m3s,
+  ChessTimerRuleEnum.Rapid10m,
+  ChessTimerRuleEnum.Rapid15m10s,
+  ChessTimerRuleEnum.Classical30m
+]);
+
+export enum ChessTimerCategoryEnum {
+  Unlimited = 'unlimited',
+  Bullet = 'bullet',
+  Blitz = 'blitz',
+  Rapid = 'rapid',
+  Classical = 'classical'
+}
+
+export enum ChessClockUrgencyEnum {
+  Calm = 'calm',
+  Warning = 'warning',
+  Critical = 'critical',
+  Flagged = 'flagged'
+}
+
+export enum ChessTerminationReasonEnum {
+  None = '',
+  Checkmate = 'checkmate',
+  Stalemate = 'stalemate',
+  Draw = 'draw',
+  DrawAgreement = 'draw_agreement',
+  ThreefoldRepetition = 'threefold_repetition',
+  InsufficientMaterial = 'insufficient_material',
+  FiftyMoveRule = 'fifty_move_rule',
+  Resignation = 'resignation',
+  Timeout = 'timeout',
+  TimeoutInsufficientMaterial = 'timeout_insufficient_material'
+}
+
+export enum ChessSessionStatusEnum {
+  Waiting = 'waiting',
+  InProgress = 'in_progress',
+  Check = 'check',
+  Completed = 'completed',
+  Abandoned = 'abandoned'
 }
 
 // ============================================================================
@@ -312,6 +381,13 @@ export interface GameCapacityConfig {
 }
 
 export const REAL_LIFE_GAME_CAPACITIES: Record<ArcadeGameEnum, GameCapacityConfig> = {
+  [ArcadeGameEnum.BarDice]: {
+    game: ArcadeGameEnum.BarDice,
+    minPlayers: 2,
+    maxPlayers: 8,
+    standardTableSeats: 4,
+    description: '2 to 8 Players (Traditional Wisconsin Tavern Bar Dice — 5 Dice, Aces Wild, High Man Out)'
+  },
   [ArcadeGameEnum.Chess]: {
     game: ArcadeGameEnum.Chess,
     minPlayers: 2,
@@ -403,6 +479,30 @@ export enum SolitaireActionEnum {
 }
 
 // ============================================================================
+// WISCONSIN BAR DICE ("ACES" / HIGH MAN OUT) ENUMS
+// ============================================================================
+
+export enum BarDiceStageEnum {
+  Elimination = 'elimination',
+  Tiebreaker = 'tiebreaker',
+  Showdown = 'showdown',
+  GameOver = 'game-over'
+}
+
+export enum BarDicePlayerStatusEnum {
+  Active = 'active',
+  Safe = 'safe',
+  OnTheHook = 'on-the-hook'
+}
+
+export enum BarDiceActionEnum {
+  Shake = 'shake',
+  ToggleHold = 'toggle_hold',
+  Bank = 'bank',
+  NewGame = 'new_game'
+}
+
+// ============================================================================
 // SYSTEM CONTROLS & CONFIGURATION ENUMS
 // ============================================================================
 
@@ -415,6 +515,7 @@ export enum SystemControlKeyEnum {
   MasterVolumeDefault = 'audio.master_volume_default',
   ReverbDecaySec = 'audio.reverb_decay_sec',
   MinimaxMaxDepth = 'chess.minimax_max_depth',
+  ChessDefaultTimerRule = 'chess.default_timer_rule',
   QuickJoinEnabled = 'arcade.quick_join_enabled',
   ArcadeBotTurnDelayMs = 'arcade.bot_turn_delay_ms',
   ArcadeSyncBatchMs = 'arcade.sync_batch_ms',
@@ -439,7 +540,8 @@ export enum ConfigCategoryEnum {
   FamilyCards = 'family-cards',
   PartyDeduction = 'party-deduction',
   FiniteGeometry = 'finite-geometry',
-  ClassicPatience = 'classic-patience'
+  ClassicPatience = 'classic-patience',
+  TavernDice = 'tavern-dice'
 }
 
 export enum ConfigValTypeEnum {

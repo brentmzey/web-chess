@@ -35,6 +35,15 @@ onRecordCreate((e) => {
 }, "tbl_chat_messages");
 
 onRecordCreate((e) => {
+    try {
+        require(`${__hooks}/sanctuary_maintenance.js`).initializeChessSessionClock(e.record);
+    } catch (err) {
+        console.warn(`[ChessSessions] Could not initialize chess session clock: ${err}`);
+    }
+    e.next();
+}, "game_sessions");
+
+onRecordCreate((e) => {
     e.next();
     try {
         require(`${__hooks}/sanctuary_maintenance.js`).recordChessMoveSideEffects(e.app, e.record);

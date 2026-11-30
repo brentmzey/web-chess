@@ -10,6 +10,23 @@ export interface GameRuleInfo {
 }
 
 export const ARCADE_GAME_RULES: Readonly<Record<string, GameRuleInfo>> = Object.freeze({
+  bardice: {
+    id: 'bardice',
+    title: 'Wisconsin Bar Dice',
+    realLifeName: 'Wisconsin Bar Dice ("Aces" / High Man Out)',
+    objective: 'Roll high hands with Wild Aces to step out SAFE each round and avoid being the final player left ON THE HOOK for the round.',
+    summary: 'The authentic Milwaukee & Northwoods Wisconsin 5-dice leather-cup tavern elimination game.',
+    keyRules: [
+      'Equipment & Wild Aces: Shake 5 six-sided dice in a leather cup. Ones (1s) are called Aces and are Wild, pairing with your highest matching face (2–6).',
+      'Mandatory Ace Rule: A finished hand MUST contain at least one Ace (1) to score! Zero Aces (even five natural 6s) scores 0 ("No Ace — Wash").',
+      'Farming (Holding Dice): Between shakes, you may ONLY hold ("farm") dice if at least one held die is an Ace (1). If you roll zero Aces, all 5 dice go back in the cup.',
+      'Two-Digit Callout Ranking: Quantity ALWAYS beats face value (5-of-a-kind > 4-of-a-kind > 3-of-a-kind > Pair). Scores read as (Quantity)(Face): 56 ("Fifty-six" = Five 6s, or Five Aces) is highest, down to 22 ("Twenty-two"); e.g., 42 (Four 2s) beats 36 (Three 6s).',
+      'The Caller ("The Hammer"): The round leader gets up to 3 shakes and may bank after 1, 2, or 3 shakes — locking that exact shake limit for everyone else in the round. Equal scores are broken by fewer shakes ("45 in 1" beats "45 in 2").',
+      'High Man Out & Final Two Showdown: With 3+ players, each round\'s highest hand steps out SAFE and the lowest surviving player gets The Hammer next round (high ties roll off). Once down to the Final 2 players, they duel Best 2-of-3 Legs to see who steps out Safe and who buys the round!'
+    ],
+    officialUrl: 'https://en.wikipedia.org/wiki/Bar_dice',
+    urlLabel: 'Official Wisconsin Bar Dice Rules (Wikipedia)'
+  },
   chess: {
     id: 'chess',
     title: "Wizard's Chess 3D",

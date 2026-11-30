@@ -2,6 +2,7 @@ import { fromNullable, Option, some, none } from '../utils/fp';
 import { ArcadeGameEnum, GameCodePrefixEnum } from '../constants/gameEnums';
 
 export type ArcadeGameType =
+  | 'bardice'
   | 'chess'
   | 'blackjack'
   | 'avalon'
@@ -27,6 +28,18 @@ export interface ArcadeGameMetadata {
 }
 
 export const ARCADE_GAMES: Record<string, ArcadeGameMetadata> = {
+  [ArcadeGameEnum.BarDice]: {
+    id: ArcadeGameEnum.BarDice,
+    title: 'Wisconsin Bar Dice',
+    tagline: 'Authentic 5-dice Aces-Wild leather-cup tavern elimination & Final Two Showdown.',
+    codePrefix: GameCodePrefixEnum.BarDice,
+    minPlayers: 2,
+    maxPlayers: 8,
+    icon: 'casino',
+    badgeText: 'Featured • Live & Playable',
+    isAvailable: true,
+    phaseNumber: 0
+  },
   [ArcadeGameEnum.Chess]: {
     id: ArcadeGameEnum.Chess,
     title: "Wizard's Chess 3D",
@@ -149,6 +162,7 @@ export interface RouteResolution {
  */
 export function detectGameFromSessionCode(code: string): ArcadeGameType {
   const normalized = code.trim().toUpperCase();
+  if (normalized.startsWith(GameCodePrefixEnum.BarDice)) return ArcadeGameEnum.BarDice;
   if (normalized.startsWith(GameCodePrefixEnum.Sanctuary)) return ArcadeGameEnum.Chess;
   if (normalized.startsWith(GameCodePrefixEnum.Blackjack)) return ArcadeGameEnum.Blackjack;
   if (normalized.startsWith(GameCodePrefixEnum.Avalon)) return ArcadeGameEnum.Avalon;

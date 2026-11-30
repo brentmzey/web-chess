@@ -27,6 +27,22 @@ const POLICY_DEFAULTS = {
     "chat.rate_limit_ms": 1000
 };
 
+/** Canonical chess game modes & competitive timer presets aligned with `src/constants/gameEnums.ts`. */
+const CHESS_GAME_MODES = ["pass-and-play", "minimax", "micro-neural", "gemini-nano", "live"];
+
+const CHESS_TIMER_PRESETS_MS = {
+    "none": { initialMs: 0, incrementMs: 0 },
+    "bullet_1_0": { initialMs: 60000, incrementMs: 0 },
+    "bullet_2_1": { initialMs: 120000, incrementMs: 1000 },
+    "blitz_3_0": { initialMs: 180000, incrementMs: 0 },
+    "blitz_3_2": { initialMs: 180000, incrementMs: 2000 },
+    "blitz_5_0": { initialMs: 300000, incrementMs: 0 },
+    "blitz_5_3": { initialMs: 300000, incrementMs: 3000 },
+    "rapid_10_0": { initialMs: 600000, incrementMs: 0 },
+    "rapid_15_10": { initialMs: 900000, incrementMs: 10000 },
+    "classical_30_0": { initialMs: 1800000, incrementMs: 0 }
+};
+
 /**
  * Session tables swept for stale games, with the archive each one is snapshotted into.
  *
@@ -46,6 +62,7 @@ const SESSION_FAMILIES = [
     { sessions: "tbl_skp_sessions", archive: "tbl_archived_skp_snapshots", kind: "session" },
     { sessions: "tbl_set_sessions", archive: "tbl_archived_set_snapshots", kind: "session" },
     { sessions: "tbl_sol_sessions", archive: "tbl_archived_sol_snapshots", kind: "session" },
+    { sessions: "tbl_bar_sessions", archive: "tbl_archived_bar_snapshots", kind: "session" },
     { sessions: "tbl_arcade_tables", archive: "tbl_archived_arcade_snapshots", kind: "arcade_table", movesField: "int_event_count" }
 ];
 
@@ -61,6 +78,7 @@ const ROTATING_TABLES = [
     "tbl_archived_skp_snapshots",
     "tbl_archived_set_snapshots",
     "tbl_archived_sol_snapshots",
+    "tbl_archived_bar_snapshots",
     "tbl_archived_arcade_snapshots"
 ];
 
@@ -150,6 +168,8 @@ function snapshotFields(family, rec) {
             txt_status: rec.getString("status"),
             int_total_plies: rec.getInt("ply"),
             txt_pgn: rec.getString("last_move_san"),
+            txt_mode: rec.getString("mode"),
+            txt_timer_rule: rec.getString("timer_rule"),
             json_snapshot_payload: {
                 session: {
                     id: rec.id,
@@ -157,6 +177,10 @@ function snapshotFields(family, rec) {
                     fen: rec.getString("fen"),
                     mode: rec.getString("mode"),
                     theme: rec.getString("theme"),
+                    timer_rule: rec.getString("timer_rule"),
+                    white_time_ms: Math.floor(rec.getFloat("white_time_ms")),
+                    black_time_ms: Math.floor(rec.getFloat("black_time_ms")),
+                    turn_started_at_ms: Math.floor(rec.getFloat("turn_started_at_ms")),
                     status: rec.getString("status"),
                     ply: rec.getInt("ply"),
                     winner: rec.getString("winner"),
@@ -650,9 +674,39 @@ function attachChatMessageToSessionOrTable(app, message) {
 }
 
 /**
- * Fans out a newly created `game_moves` record into `session_events` (`move_made`) and updates
- * `game_sessions` (`fen`, `ply`, `current_turn`, `last_move_san`, `status`, `winner`) inside
- * PocketBase, eliminating 2 extra HTTP requests per chess move from the browser.
+ * Normalizes `mode` and `timer_rule` on a newly created `game_sessions` record and seeds initial
+ * millisecond clock banks (`white_time_ms`, `black_time_ms`, `turn_started_at_ms = 0`).
+ */
+function initializeChessSessionClock(session) {
+    const rawMode = String(session.getString("mode") || "").trim().toLowerCase();
+    const normalizedMode = CHESS_GAME_MODES.indexOf(rawMode) >= 0 ? rawMode : "live";
+    session.set("mode", normalizedMode);
+
+    const rawRule = String(session.getString("timer_rule") || "").trim().toLowerCase();
+    const normalizedRule = CHESS_TIMER_PRESETS_MS[rawRule] ? rawRule : "none";
+    session.set("timer_rule", normalizedRule);
+
+    const preset = CHESS_TIMER_PRESETS_MS[normalizedRule];
+    if (session.getFloat("white_time_ms") <= 0 && preset.initialMs > 0) {
+        session.set("white_time_ms", preset.initialMs);
+    }
+    if (session.getFloat("black_time_ms") <= 0 && preset.initialMs > 0) {
+        session.set("black_time_ms", preset.initialMs);
+    }
+    if (preset.initialMs === 0) {
+        session.set("white_time_ms", 0);
+        session.set("black_time_ms", 0);
+        session.set("turn_started_at_ms", 0);
+    } else if (session.getInt("ply") <= 0) {
+        session.set("turn_started_at_ms", 0);
+    }
+}
+
+/**
+ * Fans out a newly created `game_moves` record into `session_events` (`move_made` or `game_over`
+ * on server-detected clock flag) and updates `game_sessions` (`fen`, `ply`, `current_turn`,
+ * `last_move_san`, `status`, `winner`, `white_time_ms`, `black_time_ms`, `turn_started_at_ms`)
+ * inside PocketBase, eliminating 2 extra HTTP requests per chess move from the browser.
  */
 function recordChessMoveSideEffects(app, move) {
     const sessionId = move.getString("session");
@@ -670,14 +724,77 @@ function recordChessMoveSideEffects(app, move) {
     const fenAfter = move.getString("fen_after");
     const isCheck = move.getBool("is_check");
     const isCheckmate = move.getBool("is_checkmate");
+    const nowMs = Date.now();
+
+    const session = findCollection(app, "game_sessions") ? app.findRecordById("game_sessions", sessionId) : null;
+    const rawRule = session ? String(session.getString("timer_rule") || "none").toLowerCase() : "none";
+    const timerRule = CHESS_TIMER_PRESETS_MS[rawRule] ? rawRule : "none";
+    const preset = CHESS_TIMER_PRESETS_MS[timerRule];
+
+    let whiteTimeMs = 0;
+    let blackTimeMs = 0;
+    let turnStartedAtMs = 0;
+    let timedOutBeforeMove = false;
+
+    if (session && timerRule !== "none") {
+        const prevPly = session.getInt("ply");
+        const storedWhite = Math.floor(session.getFloat("white_time_ms"));
+        const storedBlack = Math.floor(session.getFloat("black_time_ms"));
+        whiteTimeMs = (storedWhite > 0 || prevPly > 0) ? storedWhite : preset.initialMs;
+        blackTimeMs = (storedBlack > 0 || prevPly > 0) ? storedBlack : preset.initialMs;
+        const prevTurnStarted = Math.floor(session.getFloat("turn_started_at_ms"));
+
+        if (ply <= 1 || prevTurnStarted <= 0) {
+            // Move 1 arms and starts Black's clock without deducting pre-join waiting time
+            turnStartedAtMs = isCheckmate ? 0 : nowMs;
+        } else {
+            const elapsed = Math.max(0, nowMs - prevTurnStarted);
+            const moverBank = color === "w" ? whiteTimeMs : blackTimeMs;
+            const remaining = moverBank - elapsed;
+            if (remaining <= 0) {
+                timedOutBeforeMove = true;
+                if (color === "w") whiteTimeMs = 0;
+                else blackTimeMs = 0;
+                turnStartedAtMs = 0;
+            } else {
+                const updatedBank = remaining + preset.incrementMs;
+                if (color === "w") whiteTimeMs = updatedBank;
+                else blackTimeMs = updatedBank;
+                turnStartedAtMs = isCheckmate ? 0 : nowMs;
+            }
+        }
+    }
 
     const eventsCollection = findCollection(app, "session_events");
+    if (timedOutBeforeMove && session) {
+        session.set("status", "completed");
+        session.set("termination_reason", "timeout");
+        session.set("winner", nextTurn);
+        session.set("white_time_ms", whiteTimeMs);
+        session.set("black_time_ms", blackTimeMs);
+        session.set("turn_started_at_ms", 0);
+        app.save(session);
+
+        if (eventsCollection) {
+            const overRec = new Record(eventsCollection);
+            overRec.set("session", sessionId);
+            overRec.set("event_type", "game_over");
+            overRec.set("event_seq", nowMs * 1000 + (ply % 1000));
+            overRec.set("payload", {
+                status: "timeout",
+                winner: nextTurn,
+                reason: "timeout",
+                flaggedColor: color,
+                whiteTimeMs: whiteTimeMs,
+                blackTimeMs: blackTimeMs
+            });
+            app.save(overRec);
+        }
+        return;
+    }
+
     if (eventsCollection) {
-        const eventRec = new Record(eventsCollection);
-        eventRec.set("session", sessionId);
-        eventRec.set("event_type", "move_made");
-        eventRec.set("event_seq", Date.now() * 1000 + (ply % 1000));
-        eventRec.set("payload", {
+        const payload = {
             ply: ply,
             moveNumber: Math.ceil(ply / 2),
             color: color,
@@ -686,21 +803,37 @@ function recordChessMoveSideEffects(app, move) {
             fen: fenAfter,
             turn: nextTurn,
             status: isCheckmate ? "checkmate" : (isCheck ? "check" : "in_progress")
-        });
+        };
+        if (timerRule !== "none") {
+            payload.timerRule = timerRule;
+            payload.whiteTimeMs = whiteTimeMs;
+            payload.blackTimeMs = blackTimeMs;
+            payload.turnStartedAtMs = turnStartedAtMs;
+        }
+        const eventRec = new Record(eventsCollection);
+        eventRec.set("session", sessionId);
+        eventRec.set("event_type", "move_made");
+        eventRec.set("event_seq", nowMs * 1000 + (ply % 1000));
+        eventRec.set("payload", payload);
         app.save(eventRec);
     }
 
-    if (findCollection(app, "game_sessions")) {
-        const session = app.findRecordById("game_sessions", sessionId);
-        if (ply >= session.getInt("ply")) {
-            session.set("fen", fenAfter);
-            session.set("ply", ply);
-            session.set("current_turn", nextTurn);
-            session.set("last_move_san", san);
-            session.set("status", isCheckmate ? "completed" : "in_progress");
-            session.set("winner", isCheckmate ? color : "");
-            app.save(session);
+    if (session && ply >= session.getInt("ply")) {
+        session.set("fen", fenAfter);
+        session.set("ply", ply);
+        session.set("current_turn", nextTurn);
+        session.set("last_move_san", san);
+        session.set("status", isCheckmate ? "completed" : "in_progress");
+        session.set("winner", isCheckmate ? color : "");
+        if (isCheckmate) {
+            session.set("termination_reason", "checkmate");
         }
+        if (timerRule !== "none") {
+            session.set("white_time_ms", whiteTimeMs);
+            session.set("black_time_ms", blackTimeMs);
+            session.set("turn_started_at_ms", turnStartedAtMs);
+        }
+        app.save(session);
     }
 }
 
@@ -733,6 +866,8 @@ function pruneOrphanChatMessages(app, cutoff, report) {
 
 module.exports = {
     ARCADE_CODE_PATTERN,
+    CHESS_GAME_MODES,
+    CHESS_TIMER_PRESETS_MS,
     POLICY_DEFAULTS,
     ROTATING_TABLES,
     SESSION_FAMILIES,
@@ -740,6 +875,7 @@ module.exports = {
     attachChatMessageToSessionOrTable,
     censorChatMessageSlurs,
     enforceChatRateLimit,
+    initializeChessSessionClock,
     loadPolicy,
     pruneIdleArcadePlayers,
     pruneOrphanChatMessages,

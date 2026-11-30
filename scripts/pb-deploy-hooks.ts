@@ -17,9 +17,9 @@ import { resolve } from 'path';
  * business touching migrations or `pb_public` on the server.
  */
 function deployHooksViaCli() {
-  console.log('[PocketHost CLI] POCKETHOST_TOKEN found; deploying pb_hooks/ via `pockethost deploy`.');
+  console.log('[PocketHost CLI] POCKETHOST_TOKEN found; deploying pb_hooks/ via `bunx --package pockethost pockethost deploy`.');
   execSync(
-    'pockethost deploy web-chess --include pb_hooks "pb_hooks/**/*" --no-node-modules --message "pb_hooks deploy from web-chess repo"',
+    'bunx --package pockethost pockethost deploy web-chess --include pb_hooks "pb_hooks/**/*" --no-node-modules --message "pb_hooks deploy from web-chess repo"',
     { stdio: 'inherit' }
   );
   console.log('[PocketHost CLI] Hook deployment successful.');

@@ -8,6 +8,8 @@ import {
   type Result
 } from '../../utils/fp';
 import { currentEpochMs } from '../../utils/dateTime';
+import { evaluateTimeoutResult } from '../../engine/chessClock';
+import { ChessTerminationReasonEnum } from '../../types';
 import { generateUuidV4 } from '../../utils/uuid';
 import { censorSlurs } from '../../utils/slurFilter';
 import type { SessionRepository } from '../db/sessionRepository';
@@ -53,6 +55,8 @@ export class RealtimeChessService {
     const sessionCode = this.generateSessionCode();
     const createRes = this.repository.createSession({
       sessionCode,
+      mode: options.mode,
+      timerRule: options.timerRule,
       theme: options.theme,
       allowUndo: options.allowUndo,
       timeControlInitialSec: options.timeControlInitialSec,
@@ -89,6 +93,10 @@ export class RealtimeChessService {
             sessionId: session.id,
             sessionCode: session.session_code,
             creatorRole,
+            mode: session.mode,
+            timerRule: session.timer_rule,
+            whiteTimeMs: session.white_time_remaining_ms,
+            blackTimeMs: session.black_time_remaining_ms,
             theme: session.theme,
             allowUndo: Boolean(session.allow_undo)
           });
@@ -249,21 +257,79 @@ export class RealtimeChessService {
         const nextMoveCount = session.move_count + 1;
         const ply = nextMoveCount;
         const moveNumber = Math.ceil(ply / 2);
+        const nowMs = currentEpochMs();
 
         let nextStatus: SessionStatus = 'active';
         let winner: 'w' | 'b' | 'draw' | null = null;
         let endedAt: number | null = null;
+        let terminationReason: string = ChessTerminationReasonEnum.None;
 
         if (chess.in_checkmate()) {
           nextStatus = 'checkmate';
           winner = session.turn; // Current player delivered checkmate
-          endedAt = currentEpochMs();
+          endedAt = nowMs;
+          terminationReason = ChessTerminationReasonEnum.Checkmate;
         } else if (chess.in_draw()) {
           nextStatus = chess.in_stalemate() ? 'stalemate' : 'draw_agreement';
           winner = 'draw';
-          endedAt = currentEpochMs();
+          endedAt = nowMs;
+          terminationReason = chess.in_stalemate()
+            ? ChessTerminationReasonEnum.Stalemate
+            : ChessTerminationReasonEnum.Draw;
         } else if (chess.in_check()) {
           nextStatus = 'check';
+        }
+
+        // Authoritative chess clock accounting (Move 1 arms opponent clock; ply > 1 deducts + adds increment)
+        let whiteTimeMs = session.white_time_remaining_ms;
+        let blackTimeMs = session.black_time_remaining_ms;
+        let turnStartedAtMs = session.turn_started_at_ms || 0;
+        let timeTakenMs = 0;
+        const isTimed = whiteTimeMs !== null && blackTimeMs !== null;
+
+        if (isTimed) {
+          if (ply <= 1 || turnStartedAtMs <= 0) {
+            turnStartedAtMs = winner !== null ? 0 : nowMs;
+          } else {
+            const elapsedMs = Math.max(0, nowMs - turnStartedAtMs);
+            const moverBankMs = isWhiteTurn ? whiteTimeMs! : blackTimeMs!;
+            const remainingBeforeInc = moverBankMs - elapsedMs;
+            if (remainingBeforeInc <= 0) {
+              const timeoutOutcome = evaluateTimeoutResult(new Chess(fenBefore), session.turn);
+              const nextWhiteOnFlag = isWhiteTurn ? 0 : whiteTimeMs!;
+              const nextBlackOnFlag = !isWhiteTurn ? 0 : blackTimeMs!;
+              this.repository.updateSessionStatus(
+                session.id,
+                'timeout',
+                timeoutOutcome.winner,
+                nowMs,
+                timeoutOutcome.reason,
+                nextWhiteOnFlag,
+                nextBlackOnFlag,
+                0
+              );
+              const overEvt = this.repository.recordEvent(session.id, 'game_over', {
+                sessionId: session.id,
+                status: 'timeout',
+                winner: timeoutOutcome.winner,
+                reason: timeoutOutcome.reason,
+                flaggedColor: session.turn,
+                whiteTimeMs: nextWhiteOnFlag,
+                blackTimeMs: nextBlackOnFlag
+              });
+              overEvt.map(evt => this.sseManager.broadcast(session.id, evt));
+              return failure('Time expired before move was completed');
+            }
+            timeTakenMs = elapsedMs;
+            const incrementMs = (session.time_control_increment_sec || 0) * 1000;
+            const updatedBankMs = remainingBeforeInc + incrementMs;
+            if (isWhiteTurn) {
+              whiteTimeMs = updatedBankMs;
+            } else {
+              blackTimeMs = updatedBankMs;
+            }
+            turnStartedAtMs = winner !== null ? 0 : nowMs;
+          }
         }
 
         // Update session in DB
@@ -271,11 +337,20 @@ export class RealtimeChessService {
           session.id,
           fenAfter,
           nextTurn,
-          nextMoveCount
+          nextMoveCount,
+          whiteTimeMs,
+          blackTimeMs,
+          turnStartedAtMs
         );
 
         if (nextStatus !== 'active' && nextStatus !== 'check') {
-          this.repository.updateSessionStatus(session.id, nextStatus, winner, endedAt);
+          this.repository.updateSessionStatus(
+            session.id,
+            nextStatus,
+            winner,
+            endedAt,
+            terminationReason
+          );
         } else if (session.status === 'pending') {
           this.repository.updateSessionStatus(session.id, nextStatus);
         }
@@ -290,7 +365,8 @@ export class RealtimeChessService {
           san: moveResult.san,
           uci: `${moveResult.from}${moveResult.to}${moveResult.promotion || ''}`,
           fenBefore,
-          fenAfter
+          fenAfter,
+          timeTakenMs
         });
 
         return recordRes.flatMap(recordedMove => {
@@ -304,7 +380,11 @@ export class RealtimeChessService {
             uci: `${moveResult.from}${moveResult.to}${moveResult.promotion || ''}`,
             fen: fenAfter,
             turn: nextTurn,
-            status: nextStatus
+            status: nextStatus,
+            timerRule: session.timer_rule,
+            whiteTimeMs,
+            blackTimeMs,
+            turnStartedAtMs
           });
 
           moveEvt.map(evt => this.sseManager.broadcast(session.id, evt));
@@ -315,7 +395,7 @@ export class RealtimeChessService {
               sessionId: session.id,
               status: nextStatus,
               winner,
-              reason: nextStatus
+              reason: terminationReason || nextStatus
             });
             overEvt.map(evt => this.sseManager.broadcast(session.id, evt));
           }
@@ -354,7 +434,16 @@ export class RealtimeChessService {
         const winner: 'w' | 'b' = tokenRecord.role === 'white' ? 'b' : 'w';
         const endedAt = currentEpochMs();
 
-        this.repository.updateSessionStatus(sessionId, 'resigned', winner, endedAt);
+        this.repository.updateSessionStatus(
+          sessionId,
+          'resigned',
+          winner,
+          endedAt,
+          ChessTerminationReasonEnum.Resignation,
+          undefined,
+          undefined,
+          0
+        );
 
         const resignEvt = this.repository.recordEvent(sessionId, 'resigned', {
           sessionId,
@@ -374,6 +463,82 @@ export class RealtimeChessService {
         return toResult(
           this.repository.getSessionById(sessionId),
           () => 'Failed to retrieve session after resignation'
+        );
+      });
+    });
+  }
+
+  public claimTimeout(sessionId: string,
+                      token: string): Result<GameSessionRecord, string> {
+    const tokenRes = toResult(
+      this.repository.verifyToken(token),
+      () => 'Invalid token'
+    );
+
+    return tokenRes.flatMap(tokenRecord => {
+      if (tokenRecord.session_id !== sessionId) {
+        return failure('Token session mismatch');
+      }
+
+      const sessionRes = toResult(
+        this.repository.getSessionById(sessionId),
+        () => `Session '${sessionId}' not found`
+      );
+
+      return sessionRes.flatMap(session => {
+        if (session.status !== 'active' && session.status !== 'check') {
+          return failure(`Cannot claim timeout in '${session.status}' session state`);
+        }
+
+        if (
+          session.white_time_remaining_ms === null ||
+          session.black_time_remaining_ms === null ||
+          !session.turn_started_at_ms ||
+          session.turn_started_at_ms <= 0
+        ) {
+          return failure('Chess clock is not actively running for this session');
+        }
+
+        const nowMs = currentEpochMs();
+        const elapsedMs = Math.max(0, nowMs - session.turn_started_at_ms);
+        const isWhiteTurn = session.turn === 'w';
+        const moverBankMs = isWhiteTurn
+          ? session.white_time_remaining_ms
+          : session.black_time_remaining_ms;
+
+        if (moverBankMs - elapsedMs > 0) {
+          return failure('Active player still has time remaining on clock');
+        }
+
+        const timeoutOutcome = evaluateTimeoutResult(new Chess(session.current_fen), session.turn);
+        const nextWhite = isWhiteTurn ? 0 : session.white_time_remaining_ms;
+        const nextBlack = !isWhiteTurn ? 0 : session.black_time_remaining_ms;
+
+        this.repository.updateSessionStatus(
+          sessionId,
+          'timeout',
+          timeoutOutcome.winner,
+          nowMs,
+          timeoutOutcome.reason,
+          nextWhite,
+          nextBlack,
+          0
+        );
+
+        const overEvt = this.repository.recordEvent(sessionId, 'game_over', {
+          sessionId,
+          status: 'timeout',
+          winner: timeoutOutcome.winner,
+          reason: timeoutOutcome.reason,
+          flaggedColor: session.turn,
+          whiteTimeMs: nextWhite,
+          blackTimeMs: nextBlack
+        });
+        overEvt.map(evt => this.sseManager.broadcast(sessionId, evt));
+
+        return toResult(
+          this.repository.getSessionById(sessionId),
+          () => 'Failed to retrieve session after timeout'
         );
       });
     });

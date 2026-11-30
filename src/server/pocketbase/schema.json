@@ -69,6 +69,21 @@
         "required": false
       },
       {
+        "name": "white_time_ms",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "black_time_ms",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "turn_started_at_ms",
+        "type": "number",
+        "required": false
+      },
+      {
         "name": "winner",
         "type": "text",
         "required": false
@@ -513,6 +528,16 @@
         "required": false
       },
       {
+        "name": "txt_mode",
+        "type": "text",
+        "required": false
+      },
+      {
+        "name": "txt_timer_rule",
+        "type": "text",
+        "required": false
+      },
+      {
         "name": "json_snapshot_payload",
         "type": "json",
         "required": false
@@ -593,6 +618,16 @@
       },
       {
         "name": "txt_pgn",
+        "type": "text",
+        "required": false
+      },
+      {
+        "name": "txt_mode",
+        "type": "text",
+        "required": false
+      },
+      {
+        "name": "txt_timer_rule",
         "type": "text",
         "required": false
       },

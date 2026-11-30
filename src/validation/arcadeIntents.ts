@@ -30,7 +30,11 @@ export const ARCADE_INTENT_SCHEMAS = {
   avalon_vote: z.object({ approve: z.boolean() }),
   avalon_quest: z.object({ pass: z.boolean() }),
   avalon_assassinate: z.object({ targetId: z.string().min(1).max(64) }),
-  set_claim: z.object({ cardIds: z.array(z.string().min(1).max(64)).length(3) })
+  set_claim: z.object({ cardIds: z.array(z.string().min(1).max(64)).length(3) }),
+  bar_shake: empty,
+  bar_toggle_hold: z.object({ dieIndex: z.number().int().min(0).max(4) }),
+  bar_auto_farm: empty,
+  bar_bank: empty
 } as const;
 
 export type ArcadeIntentType = keyof typeof ARCADE_INTENT_SCHEMAS;

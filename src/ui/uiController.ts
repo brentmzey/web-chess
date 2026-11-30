@@ -7,6 +7,8 @@ import {
 import type { GameRuleInfo } from '../constants/gameRules';
 import { globalConfigClient } from '../realtime/configClient';
 import {
+  ChessClockUrgencyEnum,
+  ChessTerminationReasonEnum,
   DeviceTierEnum,
   GameModeEnum,
   OpponentDifficultyEnum,
@@ -15,8 +17,10 @@ import {
   type EncryptedStorageAuditReport,
   type GameMode,
   type OpponentDifficulty,
+  type PieceColor,
   type PieceType
 } from '../types';
+import type { ChessClockSample } from '../engine/chessClock';
 import { formatDateTime, epochMsToIso } from '../utils/dateTime';
 import {
   domById,
@@ -134,6 +138,13 @@ export interface UIControllerElements {
   readonly turnText: Option<HTMLElement>;
   readonly gameModeBadge: Option<HTMLElement>;
   readonly difficultyBadge: Option<HTMLElement>;
+  readonly timerModeBadge: Option<HTMLElement>;
+  readonly chessClockHud: Option<HTMLElement>;
+  readonly clockWhiteCard: Option<HTMLElement>;
+  readonly clockBlackCard: Option<HTMLElement>;
+  readonly clockWhiteTime: Option<HTMLElement>;
+  readonly clockBlackTime: Option<HTMLElement>;
+  readonly clockPresetBadge: Option<HTMLElement>;
   readonly deviceTierBadge: Option<HTMLElement>;
   readonly mobileLiteBanner: Option<HTMLElement>;
   readonly mobileLiteBannerText: Option<HTMLElement>;
@@ -206,6 +217,7 @@ export interface UIControllerElements {
   readonly btnPersistentLeaveLive: Option<HTMLButtonElement>;
   readonly blackjackModal: Option<HTMLElement>;
   readonly btnCloseBlackjack: Option<HTMLButtonElement>;
+  readonly bardiceModal: Option<HTMLElement>;
   readonly pokerModal: Option<HTMLElement>;
   readonly skipboModal: Option<HTMLElement>;
   readonly phase10Modal: Option<HTMLElement>;
@@ -263,6 +275,13 @@ export function buildUIControllerElements(overrides?: Readonly<Partial<UIControl
     turnText: domById('turn-text'),
     gameModeBadge: domById('game-mode-badge'),
     difficultyBadge: domById('difficulty-badge'),
+    timerModeBadge: domById('timer-mode-badge'),
+    chessClockHud: domById('chess-clock-hud'),
+    clockWhiteCard: domById('clock-white-card'),
+    clockBlackCard: domById('clock-black-card'),
+    clockWhiteTime: domById('clock-white-time'),
+    clockBlackTime: domById('clock-black-time'),
+    clockPresetBadge: domById('clock-preset-badge'),
     deviceTierBadge: domById('device-tier-badge'),
     mobileLiteBanner: domById('mobile-lite-banner'),
     mobileLiteBannerText: domById('mobile-lite-banner-text'),
@@ -334,6 +353,7 @@ export function buildUIControllerElements(overrides?: Readonly<Partial<UIControl
     btnPersistentLeaveLive: domById<HTMLButtonElement>('btn-persistent-leave-live'),
     blackjackModal: domById('blackjack-modal'),
     btnCloseBlackjack: domById<HTMLButtonElement>('btn-close-blackjack'),
+    bardiceModal: domById('bardice-modal'),
     pokerModal: domById('poker-modal'),
     skipboModal: domById('skipbo-modal'),
     phase10Modal: domById('phase10-modal'),
@@ -588,12 +608,117 @@ export class UIController {
     });
   }
 
+  public updateChessClock(sample: Readonly<ChessClockSample>,
+                          presetBadge: string): void {
+    this.el.timerModeBadge.map(badge => {
+      badge.classList.toggle('hidden', !sample.enabled);
+      if (sample.enabled) {
+        badge.textContent = presetBadge;
+      }
+    });
+
+    this.el.chessClockHud.map(hud => {
+      hud.classList.toggle('hidden', !sample.enabled);
+    });
+
+    if (!sample.enabled) {
+      return;
+    }
+
+    this.el.clockPresetBadge.map(badge => {
+      badge.textContent = presetBadge;
+    });
+
+    this.el.clockWhiteTime.map(el => {
+      el.textContent = sample.whiteFormatted;
+    });
+
+    this.el.clockBlackTime.map(el => {
+      el.textContent = sample.blackFormatted;
+    });
+
+    const applyCardVisualState = (cardOpt: Option<HTMLElement>,
+                                  side: PieceColor,
+                                  urgency: ChessClockUrgencyEnum): void => {
+      cardOpt.map(card => {
+        const isActive = sample.runningColor.fold(
+          () => false,
+          running => running === side
+        );
+        const basePadding =
+          'px-2.5 sm:px-3 py-1 rounded-full border flex items-center gap-2 transition-all duration-200';
+        const stateClasses = match(urgency, {
+          [ChessClockUrgencyEnum.Flagged]: () =>
+            'border-red-500/90 bg-red-950/80 shadow-[0_0_16px_rgba(239,68,68,0.65)]',
+          [ChessClockUrgencyEnum.Critical]: () =>
+            isActive
+              ? 'border-red-400/90 bg-red-900/60 shadow-[0_0_14px_rgba(248,113,113,0.55)] animate-pulse'
+              : 'border-red-400/50 bg-red-950/40',
+          [ChessClockUrgencyEnum.Warning]: () =>
+            isActive
+              ? 'border-amber-400/90 bg-amber-500/25 shadow-[0_0_12px_rgba(251,191,36,0.4)]'
+              : 'border-amber-400/40 bg-amber-950/30',
+          [ChessClockUrgencyEnum.Calm]: () =>
+            isActive
+              ? side === PieceColorEnum.White
+                ? 'border-amber-300/80 bg-amber-400/15 shadow-[0_0_10px_rgba(253,224,71,0.3)]'
+                : 'border-purple-400/80 bg-purple-500/20 shadow-[0_0_10px_rgba(168,85,247,0.35)]'
+              : 'border-white/15 bg-white/5 opacity-75'
+        });
+        card.className = `${basePadding} ${stateClasses}`;
+      });
+    };
+
+    applyCardVisualState(this.el.clockWhiteCard, PieceColorEnum.White, sample.whiteUrgency);
+    applyCardVisualState(this.el.clockBlackCard, PieceColorEnum.Black, sample.blackUrgency);
+  }
+
   public showGameOver(chess: Readonly<Chess>,
                       isLiveMode: boolean = false,
-                      sessionCode?: string): void {
+                      sessionCode?: string,
+                      customOutcome?: {
+                        readonly reason: string;
+                        readonly winner?: string;
+                        readonly flaggedColor?: PieceColor;
+                      }): void {
     zip3Options(this.el.gameoverModal, this.el.gameoverTitle, this.el.gameoverSubtitle).map(
       ([gameoverModal, gameoverTitle, gameoverSubtitle]) => {
-        if (chess.in_checkmate()) {
+        const reason = customOutcome?.reason || '';
+        if (reason === ChessTerminationReasonEnum.Timeout) {
+          const winnerSide =
+            customOutcome?.winner === PieceColorEnum.White
+              ? 'White Marble'
+              : customOutcome?.winner === PieceColorEnum.Black
+                ? 'Black Obsidian'
+                : customOutcome?.flaggedColor === PieceColorEnum.White
+                  ? 'Black Obsidian'
+                  : 'White Marble';
+          const loserSide = winnerSide === 'White Marble' ? 'Black Obsidian' : 'White Marble';
+          gameoverTitle.textContent = 'TIME FORFEIT';
+          gameoverSubtitle.textContent = isLiveMode
+            ? `${loserSide}'s clock expired in Live Match ${sessionCode || ''}. ${winnerSide} wins on time!`
+            : `${loserSide} ran out of time! ${winnerSide} wins on the clock.`;
+        } else if (reason === ChessTerminationReasonEnum.TimeoutInsufficientMaterial) {
+          gameoverTitle.textContent = 'DRAW — TIMEOUT vs INSUFFICIENT MATERIAL';
+          gameoverSubtitle.textContent = isLiveMode
+            ? `Flag fell in Live Match ${sessionCode || ''}, and the opposing side lacks mating material (FIDE 6.9).`
+            : 'Clock expired, and the opposing side lacks sufficient mating material under FIDE Article 6.9.';
+        } else if (
+          reason === ChessTerminationReasonEnum.Resignation ||
+          reason === 'resigned' ||
+          reason === 'player_resigned'
+        ) {
+          const winnerSide =
+            customOutcome?.winner === PieceColorEnum.White
+              ? 'White Marble'
+              : customOutcome?.winner === PieceColorEnum.Black
+                ? 'Black Obsidian'
+                : 'Opposing Side';
+          gameoverTitle.textContent = 'RESIGNATION';
+          gameoverSubtitle.textContent = isLiveMode
+            ? `Match ${sessionCode || ''} concluded by resignation. ${winnerSide} triumphs!`
+            : `${winnerSide} wins by resignation.`;
+        } else if (chess.in_checkmate()) {
           const winner = chess.turn() === PieceColorEnum.White ? 'Black Obsidian' : 'White Marble';
           gameoverTitle.textContent = 'CHECKMATE';
           gameoverSubtitle.textContent = `${winner} triumphs inside the High Gothic Basilica!`;
@@ -1086,6 +1211,26 @@ export class UIController {
       .getOrElse(false);
   }
 
+  public showBarDice(): void {
+    this.el.bardiceModal.map(modal => {
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    });
+  }
+
+  public hideBarDice(): void {
+    this.el.bardiceModal.map(modal => {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    });
+  }
+
+  public isBarDiceVisible(): boolean {
+    return this.el.bardiceModal
+      .map(modal => !modal.classList.contains('hidden'))
+      .getOrElse(false);
+  }
+
   public showArcadeJoinModal(gameTitle: string,
                              gameIcon: string,
                              sessionCode: string,
@@ -1151,6 +1296,7 @@ export class UIController {
     this.hideAvalon();
     this.hideSet();
     this.hideSolitaire();
+    this.hideBarDice();
   }
 
   public showArcadeRules(gameKey: string,
@@ -1209,7 +1355,8 @@ export class UIController {
       this.isUnoVisible() ||
       this.isAvalonVisible() ||
       this.isSetVisible() ||
-      this.isSolitaireVisible()
+      this.isSolitaireVisible() ||
+      this.isBarDiceVisible()
     );
   }
 

@@ -1,9 +1,11 @@
 import {
   ChessThemeEnum,
+  ChessTimerRuleEnum,
   GameModeEnum,
   OpponentDifficultyEnum,
   SettingsApplyActionEnum,
   type ChessTheme,
+  type ChessTimerRule,
   type DifficultyLevelProfile,
   type GameMode,
   type GameModeConfig,
@@ -12,6 +14,7 @@ import {
   type PieceType,
   type ThemeConfig
 } from '../types';
+import { normalizeChessTimerRule } from '../engine/chessClock';
 import { fromNullable, match, matchBool } from '../utils/fp';
 
 export const SQUARE_SIZE = 2.15;
@@ -250,23 +253,25 @@ export function getThemeConfig(theme: ChessTheme): ThemeConfig {
 
 
 export interface MatchSettingsSnapshot {
-  mode: GameMode;
-  difficulty: OpponentDifficulty;
-  allowUndo: boolean;
+  readonly mode: GameMode;
+  readonly difficulty: OpponentDifficulty;
+  readonly allowUndo: boolean;
+  readonly timerRule?: ChessTimerRule;
 }
 
 /**
- * Returns true only if any match setting (mode, difficulty, or allowUndo)
+ * Returns true only if any match setting (mode, difficulty, allowUndo, or timerRule)
  * has changed compared to the snapshot captured when Game Settings was opened.
  */
-export function haveMatchSettingsChanged(
-  before: MatchSettingsSnapshot,
-  after: MatchSettingsSnapshot
-): boolean {
+export function haveMatchSettingsChanged(before: MatchSettingsSnapshot,
+                                         after: MatchSettingsSnapshot): boolean {
+  const beforeTimer = normalizeChessTimerRule(before.timerRule ?? ChessTimerRuleEnum.None);
+  const afterTimer = normalizeChessTimerRule(after.timerRule ?? ChessTimerRuleEnum.None);
   return (
     before.mode !== after.mode ||
     before.difficulty !== after.difficulty ||
-    before.allowUndo !== after.allowUndo
+    before.allowUndo !== after.allowUndo ||
+    beforeTimer !== afterTimer
   );
 }
 

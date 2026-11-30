@@ -701,6 +701,97 @@ CREATE INDEX IF NOT EXISTS idx_hist_snap_sol_code ON tbl_archived_sol_snapshots_
 CREATE INDEX IF NOT EXISTS idx_hist_snap_sol_created ON tbl_archived_sol_snapshots_history (created_at);
 
 -- ============================================================================
+-- 8B. WISCONSIN BAR DICE TABLES ("ACES" / HIGH MAN OUT & FINAL SHOWDOWN)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS tbl_bar_sessions (
+    id TEXT PRIMARY KEY,
+    session_code TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK (status IN ('elimination', 'tiebreaker', 'showdown', 'completed', 'abandoned')),
+    round_number INTEGER NOT NULL DEFAULT 1,
+    showdown_leg INTEGER NOT NULL DEFAULT 1,
+    shake_limit INTEGER NOT NULL DEFAULT 3,
+    loser_name TEXT,
+    do_not_delete INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_bar_session_code ON tbl_bar_sessions (session_code);
+CREATE INDEX IF NOT EXISTS idx_bar_status ON tbl_bar_sessions (status);
+CREATE INDEX IF NOT EXISTS idx_bar_do_not_delete ON tbl_bar_sessions (do_not_delete);
+CREATE INDEX IF NOT EXISTS idx_bar_updated_at ON tbl_bar_sessions (updated_at);
+
+CREATE TABLE IF NOT EXISTS tbl_bar_seats (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    seat_number INTEGER NOT NULL,
+    player_id TEXT NOT NULL,
+    player_name TEXT NOT NULL,
+    is_bot INTEGER NOT NULL DEFAULT 0,
+    seat_status TEXT NOT NULL DEFAULT 'active',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES tbl_bar_sessions (id) ON DELETE CASCADE,
+    UNIQUE (session_id, seat_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_bar_seats_session ON tbl_bar_seats (session_id);
+
+CREATE TABLE IF NOT EXISTS tbl_bar_moves (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    move_seq INTEGER NOT NULL,
+    player_id TEXT NOT NULL,
+    action_type TEXT NOT NULL,
+    dice_json TEXT NOT NULL,
+    score INTEGER NOT NULL DEFAULT 0,
+    shakes_used INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES tbl_bar_sessions (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_bar_moves_session ON tbl_bar_moves (session_id);
+
+CREATE TABLE IF NOT EXISTS tbl_bar_events (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    event_seq INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES tbl_bar_sessions (id) ON DELETE CASCADE,
+    UNIQUE (session_id, event_seq)
+);
+
+CREATE INDEX IF NOT EXISTS idx_bar_events_session ON tbl_bar_events (session_id);
+
+CREATE TABLE IF NOT EXISTS tbl_archived_bar_snapshots (
+    id TEXT PRIMARY KEY,
+    txt_session_code TEXT NOT NULL UNIQUE,
+    txt_loser_name TEXT,
+    int_total_rounds INTEGER NOT NULL DEFAULT 1,
+    bln_do_not_delete INTEGER NOT NULL DEFAULT 0,
+    json_snapshot_payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_snap_bar_code ON tbl_archived_bar_snapshots (txt_session_code);
+CREATE INDEX IF NOT EXISTS idx_snap_bar_created ON tbl_archived_bar_snapshots (created_at);
+
+CREATE TABLE IF NOT EXISTS tbl_archived_bar_snapshots_history (
+    id TEXT PRIMARY KEY,
+    txt_session_code TEXT NOT NULL,
+    txt_loser_name TEXT,
+    int_total_rounds INTEGER NOT NULL DEFAULT 1,
+    bln_do_not_delete INTEGER NOT NULL DEFAULT 0,
+    json_snapshot_payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_hist_snap_bar_code ON tbl_archived_bar_snapshots_history (txt_session_code);
+CREATE INDEX IF NOT EXISTS idx_hist_snap_bar_created ON tbl_archived_bar_snapshots_history (created_at);
+
+-- ============================================================================
 -- 9. COMPOSITE CLEANUP & ARCHIVAL INDEXES FOR ALL LIVE ARCADE GAMES
 -- Optimizes semi-daily 3+ day stale session queries: (do_not_delete, updated_at, status)
 -- ============================================================================
@@ -712,3 +803,4 @@ CREATE INDEX IF NOT EXISTS idx_pok_cleanup_composite ON tbl_pok_sessions (do_not
 CREATE INDEX IF NOT EXISTS idx_skp_cleanup_composite ON tbl_skp_sessions (do_not_delete, updated_at, status);
 CREATE INDEX IF NOT EXISTS idx_set_cleanup_composite ON tbl_set_sessions (do_not_delete, updated_at, status);
 CREATE INDEX IF NOT EXISTS idx_sol_cleanup_composite ON tbl_sol_sessions (do_not_delete, updated_at, status);
+CREATE INDEX IF NOT EXISTS idx_bar_cleanup_composite ON tbl_bar_sessions (do_not_delete, updated_at, status);
