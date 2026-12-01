@@ -242,6 +242,27 @@ export const DEFAULT_ARCADE_GAME_CONFIGS: readonly ArcadeGameConfigInput[] = Obj
     txt_badge_color: BadgeColorEnum.Emerald,
     txt_theme_color: 'emerald',
     json_layout_config: { icon: 'grid_on', feltClass: 'felt-mahjong' }
+  },
+  {
+    txt_game_key: ArcadeGameEnum.Checkers,
+    txt_title: ARCADE_GAME_RULES.checkers.title,
+    txt_real_life_name: ARCADE_GAME_RULES.checkers.realLifeName,
+    txt_prefix: GameCodePrefixEnum.Checkers,
+    txt_category: ConfigCategoryEnum.ClassicBoard,
+    txt_summary: ARCADE_GAME_RULES.checkers.summary,
+    txt_objective: ARCADE_GAME_RULES.checkers.objective,
+    json_key_rules: ARCADE_GAME_RULES.checkers.keyRules,
+    txt_official_url: ARCADE_GAME_RULES.checkers.officialUrl,
+    txt_url_label: ARCADE_GAME_RULES.checkers.urlLabel,
+    int_min_players: 2,
+    int_max_players: 2,
+    int_sort_order: 12,
+    bln_is_active: true,
+    bln_is_maintenance: false,
+    txt_badge_text: 'Live & Playable',
+    txt_badge_color: BadgeColorEnum.Rose,
+    txt_theme_color: 'rose',
+    json_layout_config: { icon: 'apps', feltClass: 'felt-checkers' }
   }
 ]);
 

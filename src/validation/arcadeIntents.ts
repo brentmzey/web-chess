@@ -41,6 +41,10 @@ export const ARCADE_INTENT_SCHEMAS = {
   mahj_claim: z.object({
     action: z.enum(['mahjong', 'kong', 'pung', 'chow', 'pass']),
     chowTileIds: z.tuple([z.string().min(1).max(64), z.string().min(1).max(64)]).optional()
+  }),
+  chk_move: z.object({
+    from: z.number().int().min(0).max(63),
+    to: z.number().int().min(0).max(63)
   })
 } as const;
 

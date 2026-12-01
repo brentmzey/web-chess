@@ -354,8 +354,8 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
     expect(suspendCalled).toBe(true);
   });
 
-  it('validates comprehensive real-life game rules repository for all 11 arcade games', () => {
-    const requiredKeys = ['bardice', 'chess', 'blackjack', 'poker', 'skipbo', 'phase10', 'uno', 'avalon', 'set', 'solitaire', 'mahjong'];
+  it('validates comprehensive real-life game rules repository for all 12 arcade games', () => {
+    const requiredKeys = ['bardice', 'chess', 'blackjack', 'poker', 'skipbo', 'phase10', 'uno', 'avalon', 'set', 'solitaire', 'mahjong', 'checkers'];
     expect(Object.keys(ARCADE_GAME_RULES).sort()).toEqual(requiredKeys.sort());
 
     for (const key of requiredKeys) {
@@ -581,7 +581,8 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
       'avalon-modal': new MockElement(),
       'set-modal': new MockElement(),
       'solitaire-modal': new MockElement(),
-      'mahjong-modal': new MockElement()
+      'mahjong-modal': new MockElement(),
+      'checkers-modal': new MockElement()
     };
     Object.values(modals).forEach(m => m.classList.add('hidden'));
 
@@ -604,7 +605,8 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
         { name: 'Avalon', show: () => ui.showAvalon(), hide: () => ui.hideAvalon(), isVis: () => ui.isAvalonVisible(), el: modals['avalon-modal']! },
         { name: 'Set', show: () => ui.showSet(), hide: () => ui.hideSet(), isVis: () => ui.isSetVisible(), el: modals['set-modal']! },
         { name: 'Solitaire', show: () => ui.showSolitaire(), hide: () => ui.hideSolitaire(), isVis: () => ui.isSolitaireVisible(), el: modals['solitaire-modal']! },
-        { name: 'Mahjong', show: () => ui.showMahjong(), hide: () => ui.hideMahjong(), isVis: () => ui.isMahjongVisible(), el: modals['mahjong-modal']! }
+        { name: 'Mahjong', show: () => ui.showMahjong(), hide: () => ui.hideMahjong(), isVis: () => ui.isMahjongVisible(), el: modals['mahjong-modal']! },
+        { name: 'Checkers', show: () => ui.showCheckers(), hide: () => ui.hideCheckers(), isVis: () => ui.isCheckersVisible(), el: modals['checkers-modal']! }
       ];
 
       for (const g of games) {
@@ -701,12 +703,22 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
     }
   });
 
-  it('gives every card-game theater a New Game control wired to an existing reset path', () => {
+  it('gives every arcade theater a New Game control, mobile-first dice/checkers CSS, and streamlined Live/Chat flows', () => {
     const html = readFileSync(resolve(__dirname, '../index.html'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../src/styles/main.css'), 'utf8');
     const main = readFileSync(resolve(__dirname, '../src/main.ts'), 'utf8');
     const resetTargets: Record<string, string> = {
-      bardice: 'bardice-seats-select', bjk: 'bjk-seats-select', poker: 'poker-seats-select', skipbo: 'skipbo-seats-select', phase10: 'phase10-seats-select',
-      uno: 'uno-seats-select', avalon: 'avalon-seats-select', set: 'set-seats-select', solitaire: 'solitaire-btn-new', mahjong: 'mahjong-seats-select'
+      bardice: 'bardice-seats-select',
+      bjk: 'bjk-seats-select',
+      poker: 'poker-seats-select',
+      skipbo: 'skipbo-seats-select',
+      phase10: 'phase10-seats-select',
+      uno: 'uno-seats-select',
+      avalon: 'avalon-seats-select',
+      set: 'set-seats-select',
+      solitaire: 'solitaire-btn-new',
+      mahjong: 'mahjong-seats-select',
+      checkers: 'checkers-btn-new'
     };
     Object.entries(resetTargets).forEach(([game, target]) => {
       expect(html).toContain(`id="btn-${game}-new-game" data-arcade-new-game="${game}"`);
@@ -714,14 +726,34 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
       expect(main).toContain(`${game}: () => domById`);
     });
 
-    // Confirm Wisconsin Bar Dice appears FIRST (#1) and Sanctuary Mahjong appears LAST (#11) in #arcade-hub-games-grid
+    // Confirm solid ivory Bar Dice rendering, mobile 5-across grid, and dvh-bounded Checkers board
+    expect(css).toContain('.bar-die-ui');
+    expect(css).toContain('background-color: #fbf6e8');
+    expect(css).toContain('.bar-die-pip.ace-pip');
+    expect(css).toContain('grid-template-columns: repeat(5, minmax(0, 1fr))');
+    expect(css).toContain('.checkers-board-frame');
+    expect(css).toContain('@media (forced-colors: active)');
+
+    // Confirm streamlined inline Join Code, Share Invite, New Live Room & Live Chat controls
+    expect(html).toContain('id="bardice-inline-join-bar"');
+    expect(html).toContain('id="btn-bardice-share-native"');
+    expect(html).toContain('id="btn-bardice-live-chat"');
+    expect(html).toContain('id="btn-bardice-new-live-room"');
+    expect(html).toContain('id="checkers-inline-join-bar"');
+    expect(html).toContain('id="btn-checkers-share-native"');
+    expect(html).toContain('id="btn-checkers-live-chat"');
+    expect(html).toContain('id="btn-checkers-new-live-room"');
+
+    // Confirm Wisconsin Bar Dice appears FIRST (#1), Mahjong (#11), and Sanctuary Checkers (#12) in #arcade-hub-games-grid
     const hubGridIdx = html.indexOf('id="arcade-hub-games-grid"');
     const barDiceHubIdx = html.indexOf('data-game-ai="bardice"', hubGridIdx);
     const chessHubIdx = html.indexOf('data-game-ai="chess"', hubGridIdx);
     const solitaireHubIdx = html.indexOf('data-game-ai="solitaire"', hubGridIdx);
     const mahjongHubIdx = html.indexOf('data-game-ai="mahjong"', hubGridIdx);
+    const checkersHubIdx = html.indexOf('data-game-ai="checkers"', hubGridIdx);
     expect(barDiceHubIdx).toBeGreaterThan(hubGridIdx);
     expect(barDiceHubIdx).toBeLessThan(chessHubIdx);
     expect(mahjongHubIdx).toBeGreaterThan(solitaireHubIdx);
+    expect(checkersHubIdx).toBeGreaterThan(mahjongHubIdx);
   });
 });

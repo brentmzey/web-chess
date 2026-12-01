@@ -4,12 +4,15 @@ import {
   BarDiceStageEnum
 } from '../src/constants/gameEnums';
 import {
+  CUP_SLAM_IMPACT_DELAY_SEC,
   animateDieFarmToggle,
   animateLeatherCupSlam,
   animateRolledDiceElements,
   animateTavernBannerPop,
-  canRunGsapDomAnimations
+  canRunGsapDomAnimations,
+  prefersReducedTavernMotion
 } from '../src/games/bardice/barDiceAnimator';
+import { CathedralSoundEngine } from '../src/audio/CathedralSoundEngine';
 import {
   compareBarDiceResults,
   computeOptimalHoldMask,
@@ -378,14 +381,43 @@ describe('Wisconsin Bar Dice ("Aces") Engine & Tavern Rules', () => {
         animateTavernBannerPop(undefined);
       }
 
-      // Simulated DOM element targets for GSAP timeline coverage
+      // Simulated DOM element targets for GSAP timeline + reduced-motion + cup audio coverage
+      expect(CUP_SLAM_IMPACT_DELAY_SEC).toBeCloseTo(0.33, 2);
       const prevWin = (globalThis as Record<string, unknown>).window;
       const prevDoc = (globalThis as Record<string, unknown>).document;
-      (globalThis as Record<string, unknown>).window = globalThis;
+
+      let oscStarted = 0;
+      class MockAudioNode {
+        public frequency = { value: 0, setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} };
+        public Q = { value: 0 };
+        public gain = { value: 0, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} };
+        public type = 'sine';
+        public onended: (() => void) | null = null;
+        connect() { return this; }
+        disconnect() {}
+        start() { oscStarted++; }
+        stop() { if (this.onended) this.onended(); }
+      }
+      class MockAudioCtx {
+        public state = 'running';
+        public currentTime = 0;
+        public destination = {};
+        createOscillator() { return new MockAudioNode(); }
+        createBiquadFilter() { return new MockAudioNode(); }
+        createGain() { return new MockAudioNode(); }
+        resume() { return Promise.resolve(); }
+        suspend() { return Promise.resolve(); }
+      }
+
+      (globalThis as Record<string, unknown>).window = {
+        matchMedia: () => ({ matches: false }),
+        AudioContext: MockAudioCtx
+      };
       (globalThis as Record<string, unknown>).document = { createElement: () => ({ style: {} }) };
 
       try {
         expect(canRunGsapDomAnimations()).toBe(true);
+        expect(prefersReducedTavernMotion()).toBe(false);
         const makeMockEl = () => ({ style: {} } as unknown as HTMLElement);
         const cup = makeMockEl();
         const ring = makeMockEl();
@@ -397,6 +429,23 @@ describe('Wisconsin Bar Dice ("Aces") Engine & Tavern Rules', () => {
         animateRolledDiceElements([d0, d1], [true, false], [1, 1]);
         animateDieFarmToggle(d0, true);
         animateDieFarmToggle(d0, false);
+        animateTavernBannerPop(banner);
+
+        const sound = new CathedralSoundEngine();
+        sound.playDiceCupShake();
+        expect(oscStarted).toBe(6); // 5 rattle clacks + 1 mahogany slam thud!
+        sound.enabled = false;
+        sound.playDiceCupShake();
+        expect(oscStarted).toBe(6);
+
+        // Verify prefers-reduced-motion early-return branch
+        (globalThis as Record<string, unknown>).window = {
+          matchMedia: () => ({ matches: true })
+        };
+        expect(prefersReducedTavernMotion()).toBe(true);
+        animateLeatherCupSlam(cup, ring);
+        animateRolledDiceElements([d0, d1], [false, false], [6, 1]);
+        animateDieFarmToggle(d0, true);
         animateTavernBannerPop(banner);
       } finally {
         if (prevWin === undefined) {

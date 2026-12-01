@@ -220,6 +220,7 @@ export interface UIControllerElements {
   readonly btnCloseBlackjack: Option<HTMLButtonElement>;
   readonly bardiceModal: Option<HTMLElement>;
   readonly mahjongModal: Option<HTMLElement>;
+  readonly checkersModal: Option<HTMLElement>;
   readonly pokerModal: Option<HTMLElement>;
   readonly skipboModal: Option<HTMLElement>;
   readonly phase10Modal: Option<HTMLElement>;
@@ -358,6 +359,7 @@ export function buildUIControllerElements(overrides?: Readonly<Partial<UIControl
     btnCloseBlackjack: domById<HTMLButtonElement>('btn-close-blackjack'),
     bardiceModal: domById('bardice-modal'),
     mahjongModal: domById('mahjong-modal'),
+    checkersModal: domById('checkers-modal'),
     pokerModal: domById('poker-modal'),
     skipboModal: domById('skipbo-modal'),
     phase10Modal: domById('phase10-modal'),
@@ -1259,6 +1261,26 @@ export class UIController {
       .getOrElse(false);
   }
 
+  public showCheckers(): void {
+    this.el.checkersModal.map(modal => {
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    });
+  }
+
+  public hideCheckers(): void {
+    this.el.checkersModal.map(modal => {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    });
+  }
+
+  public isCheckersVisible(): boolean {
+    return this.el.checkersModal
+      .map(modal => !modal.classList.contains('hidden'))
+      .getOrElse(false);
+  }
+
   public showArcadeJoinModal(gameTitle: string,
                              gameIcon: string,
                              sessionCode: string,
@@ -1326,6 +1348,7 @@ export class UIController {
     this.hideSolitaire();
     this.hideBarDice();
     this.hideMahjong();
+    this.hideCheckers();
   }
 
   public showArcadeRules(gameKey: string,
@@ -1386,7 +1409,8 @@ export class UIController {
       this.isSetVisible() ||
       this.isSolitaireVisible() ||
       this.isBarDiceVisible() ||
-      this.isMahjongVisible()
+      this.isMahjongVisible() ||
+      this.isCheckersVisible()
     );
   }
 

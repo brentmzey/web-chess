@@ -1431,6 +1431,208 @@ export class MultiGameService {
   }
 
   // ==========================================================================
+  // 8D. SANCTUARY CHECKERS SERVICE METHODS
+  // ==========================================================================
+
+  public createCheckersSession(sessionCode: string,
+                               doNotDelete: boolean = false): Result<MultiGameSessionRecord, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        const flag = doNotDelete ? 1 : 0;
+        this.db
+          .prepare(
+            `INSERT INTO tbl_chk_sessions
+             (id, session_code, status, turn_color, ply_count, do_not_delete, created_at, updated_at)
+             VALUES (?, ?, 'playing', 'r', 0, ?, ?, ?)`
+          )
+          .run(id, sessionCode, flag, now, now);
+
+        logger.info(`[SERVER_SIDE] [CHK_TRACE] Created Sanctuary Checkers session ${sessionCode} (${id})`);
+        return {
+          id,
+          session_code: sessionCode,
+          status: 'playing',
+          do_not_delete: flag,
+          created_at: now,
+          updated_at: now
+        };
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_CHK_CREATE_SESSION',
+          message: `Failed to create Sanctuary Checkers session: ${String(err)}`,
+          data: { game: 'checkers', sessionCode, doNotDelete },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public addCheckersSeat(sessionId: string,
+                         seatNumber: number,
+                         playerId: string,
+                         playerName: string,
+                         pieceColor: 'r' | 'b' = 'r',
+                         isBot: boolean = false): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_chk_seats
+             (id, session_id, seat_number, player_id, player_name, piece_color, is_bot, captured_count, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+          )
+          .run(id, sessionId, seatNumber, playerId, playerName, pieceColor, isBot ? 1 : 0, now, now);
+
+        logger.info(`[SERVER_SIDE] [CHK_TRACE] Seated ${playerName} (${pieceColor}) at seat #${seatNumber} in ${sessionId}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_CHK_ADD_SEAT',
+          message: `Failed to add Sanctuary Checkers seat: ${String(err)}`,
+          data: { game: 'checkers', sessionId, seatNumber, playerId, playerName, pieceColor, isBot },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public recordCheckersMove(sessionId: string,
+                            moveSeq: number,
+                            playerId: string,
+                            fromSq: number,
+                            toSq: number,
+                            notation: string,
+                            isCapture: boolean = false,
+                            crownedKing: boolean = false): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_chk_moves
+             (id, session_id, move_seq, player_id, from_sq, to_sq, notation, is_capture, crowned_king, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionId, moveSeq, playerId, fromSq, toSq, notation, isCapture ? 1 : 0, crownedKing ? 1 : 0, now);
+
+        this.db
+          .prepare(`UPDATE tbl_chk_sessions SET ply_count = ?, updated_at = ? WHERE id = ?`)
+          .run(moveSeq, now, sessionId);
+
+        logger.info(`[SERVER_SIDE] [CHK_TRACE] Move #${moveSeq} (${notation}) recorded for Checkers ${sessionId}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_CHK_RECORD_MOVE',
+          message: `Failed to record Sanctuary Checkers move: ${String(err)}`,
+          data: { game: 'checkers', sessionId, moveSeq, playerId, fromSq, toSq, notation },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public recordCheckersEvent(sessionId: string,
+                             eventSeq: number,
+                             eventType: string,
+                             payloadJson: string): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_chk_events
+             (id, session_id, event_seq, event_type, payload_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionId, eventSeq, eventType, payloadJson, now);
+
+        logger.info(`[SERVER_SIDE] [CHK_TRACE] Event #${eventSeq} (${eventType}) recorded for Checkers ${sessionId}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_CHK_RECORD_EVENT',
+          message: `Failed to record Sanctuary Checkers event: ${String(err)}`,
+          data: { game: 'checkers', sessionId, eventSeq, eventType },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public archiveCheckersSnapshot(sessionCode: string,
+                                 winnerName: string,
+                                 totalPlies: number,
+                                 doNotDelete: boolean,
+                                 payloadJson: string): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT OR REPLACE INTO tbl_archived_chk_snapshots
+             (id, txt_session_code, txt_winner_name, int_total_plies, bln_do_not_delete, json_snapshot_payload, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionCode, winnerName, totalPlies, doNotDelete ? 1 : 0, payloadJson, now);
+
+        logger.info(`[SERVER_SIDE] [CHK_TRACE] Archived snapshot for ${sessionCode} into tbl_archived_chk_snapshots`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_CHK_ARCHIVE_SNAPSHOT',
+          message: `Failed to archive Sanctuary Checkers snapshot: ${String(err)}`,
+          data: { game: 'checkers', sessionCode, winnerName, totalPlies, doNotDelete },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public migrateCheckersSnapshotsToHistory(): Result<number, DatabaseError> {
+    return tryCatch(
+      () => {
+        const migratedCount = this.db.transaction(() => {
+          const insertStmt = this.db.prepare(
+            `INSERT INTO tbl_archived_chk_snapshots_history
+             (id, txt_session_code, txt_winner_name, int_total_plies, bln_do_not_delete, json_snapshot_payload, created_at)
+             SELECT id, txt_session_code, txt_winner_name, int_total_plies, bln_do_not_delete, json_snapshot_payload, created_at
+             FROM tbl_archived_chk_snapshots`
+          );
+          const deleteStmt = this.db.prepare(`DELETE FROM tbl_archived_chk_snapshots`);
+
+          const result = insertStmt.run();
+          deleteStmt.run();
+          return result.changes;
+        })();
+
+        logger.info(`[SERVER_SIDE] [CHK_TRACE] Migrated ${migratedCount} snapshots to tbl_archived_chk_snapshots_history`);
+        return migratedCount;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_CHK_MIGRATE_HISTORY',
+          message: `Failed to migrate Sanctuary Checkers snapshots to history: ${String(err)}`,
+          data: { game: 'checkers' },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  // ==========================================================================
   // 9. UNIVERSAL MULTI-GAME STALE SESSION PRUNER (3+ DAYS OLD & do_not_delete = 0)
   // ==========================================================================
 
@@ -1455,7 +1657,8 @@ export class MultiGameService {
           set: [],
           solitaire: [],
           bardice: [],
-          mahjong: []
+          mahjong: [],
+          checkers: []
         };
 
         const tableConfigs = [
@@ -1528,6 +1731,13 @@ export class MultiGameService {
             snapshotSql: `INSERT OR REPLACE INTO tbl_archived_mahj_snapshots
               (id, txt_session_code, txt_mode, txt_winner_name, int_total_fan, bln_do_not_delete, json_snapshot_payload, created_at)
               VALUES (?, ?, 'tabletop', 'stale_pruned', 0, 0, ?, ?)`
+          },
+          {
+            game: 'checkers',
+            sessionTable: 'tbl_chk_sessions',
+            snapshotSql: `INSERT OR REPLACE INTO tbl_archived_chk_snapshots
+              (id, txt_session_code, txt_winner_name, int_total_plies, bln_do_not_delete, json_snapshot_payload, created_at)
+              VALUES (?, ?, 'stale_pruned', 0, 0, ?, ?)`
           }
         ] as const;
 

@@ -161,6 +161,16 @@ import {
   animateMahjongRiverDiscard,
   animateShanghaiTileTap
 } from './games/mahjong/mahjongAnimator';
+import {
+  SanctuaryCheckersEngine,
+  decodeCheckersCell,
+  isPlayableDarkSquare,
+  squareToWcdfNumber
+} from './games/checkers/checkersEngine';
+import {
+  animateCheckerHop,
+  animateCheckersStatusBanner
+} from './games/checkers/checkersAnimator';
 import { DEFAULT_CHAT_RATE_LIMIT_MS, LiveChatClient } from './realtime/liveChatClient';
 import { ArcadeRealtimeClient, POCKETHOST_URL, type ArcadeConnectionStatus, type PrivateSeatState } from './realtime/arcadeRealtimeClient';
 import { PocketBaseMultiplexer } from './realtime/pocketbaseMultiplexer';
@@ -187,6 +197,9 @@ import {
   BarDicePlayerStatusEnum,
   BarDiceStageEnum,
   CardSuitEnum,
+  CheckersColorEnum,
+  CheckersStageEnum,
+  DifficultyEnum,
   MahjongClaimActionEnum,
   MahjongModeEnum,
   MahjongSolitaireStageEnum,
@@ -203,7 +216,9 @@ import {
 import {
   ARCADE_GAMES,
   buildArcadeGameUrl,
+  detectGameFromSessionCode,
   extractSessionCodeOrUrl,
+  normalizeGameJoinCodeInput,
   resolveRoute,
   type ArcadeGameType,
   type RouteResolution
@@ -2215,9 +2230,13 @@ function main(): void {
     })
   );
 
+  let handleArcadeChatButtonClick: () => void = () => {
+    ui.toggleChatDrawer();
+  };
+
   document.querySelectorAll('[data-arcade-toggle-chat]').forEach(btn => {
     btn.addEventListener('click', () => {
-      ui.toggleChatDrawer();
+      handleArcadeChatButtonClick();
     });
   });
 
@@ -2796,7 +2815,8 @@ function main(): void {
     avalon: () => domById<HTMLSelectElement>('avalon-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
     set: () => domById<HTMLSelectElement>('set-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
     solitaire: () => domById('solitaire-btn-new').map(btn => btn.click()),
-    mahjong: () => domById<HTMLSelectElement>('mahjong-seats-select').map(sel => sel.dispatchEvent(new Event('change')))
+    mahjong: () => domById<HTMLSelectElement>('mahjong-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
+    checkers: () => domById('checkers-btn-new').map(btn => btn.click())
   };
 
   // The first tap arms the button and the second, within a few seconds, restarts, so a stray tap never wipes a game
@@ -2887,6 +2907,14 @@ function main(): void {
     disconnectActiveArcade();
     forgetArcadeResume();
     ui.hideMahjong();
+  });
+
+  modalManager.register(
+    new ArcadeTheaterModal('checkers-modal', ['#btn-close-checkers-x'])
+  ).onClose(() => {
+    disconnectActiveArcade();
+    forgetArcadeResume();
+    ui.hideCheckers();
   });
 
   modalManager.register(
@@ -3019,6 +3047,9 @@ function main(): void {
   fromNullable(document.getElementById('btn-mahjong-rules')).map(btn =>
     btn.addEventListener('click', () => ui.showArcadeRules(ArcadeGameEnum.Mahjong))
   );
+  fromNullable(document.getElementById('btn-checkers-rules')).map(btn =>
+    btn.addEventListener('click', () => ui.showArcadeRules(ArcadeGameEnum.Checkers))
+  );
 
   // Fullscreen Table Toggles
   const setupFullscreenToggle = (buttonId: string,
@@ -3045,6 +3076,7 @@ function main(): void {
   setupFullscreenToggle('btn-avalon-fullscreen', 'avalon-modal');
   setupFullscreenToggle('btn-set-fullscreen', 'set-modal');
   setupFullscreenToggle('btn-mahjong-fullscreen', 'mahjong-modal');
+  setupFullscreenToggle('btn-checkers-fullscreen', 'checkers-modal');
 
   document.addEventListener('fullscreenchange', () => {
     const isFs = !!document.fullscreenElement;
@@ -3057,7 +3089,8 @@ function main(): void {
       'btn-uno-fullscreen',
       'btn-avalon-fullscreen',
       'btn-set-fullscreen',
-      'btn-mahjong-fullscreen'
+      'btn-mahjong-fullscreen',
+      'btn-checkers-fullscreen'
     ].forEach(id => {
       fromNullable(document.getElementById(id)).map(btn => {
         btn.innerHTML = `<span class="material-symbols-rounded text-lg">${isFs ? 'fullscreen_exit' : 'fullscreen'}</span>`;
@@ -3492,6 +3525,11 @@ function main(): void {
       renderMahjongTheater();
       runMahjongBots();
       ui.showMahjong();
+    } else if (targetGame === 'checkers') {
+      setCheckersLiveMode(false);
+      renderCheckersTheater();
+      runCheckersBots();
+      ui.showCheckers();
     }
   };
 
@@ -3581,6 +3619,12 @@ function main(): void {
       setMahjongLiveMode(true);
       renderMahjongTheater();
       ui.showMahjong();
+    } else if (game === 'checkers') {
+      checkersLiveCode = code;
+      checkersEngine.claimSeatForHuman(0, playerName);
+      setCheckersLiveMode(true);
+      renderCheckersTheater();
+      ui.showCheckers();
     }
   };
 
@@ -3644,6 +3688,8 @@ function main(): void {
         }, 2000);
       });
       ui.showTemporaryBanner(`${gameTitle} Live Link copied to clipboard! Share it with your opponents.`, 3000);
+    }).catch(() => {
+      ui.showTemporaryBanner(`Clipboard access denied — share room code ${code} directly.`, 3500);
     });
   };
 
@@ -3660,7 +3706,30 @@ function main(): void {
         }, 2000);
       });
       ui.showTemporaryBanner(`${gameTitle} Room Code ${code} copied to clipboard!`, 2500);
+    }).catch(() => {
+      ui.showTemporaryBanner(`Clipboard access denied — your room code is ${code}.`, 3500);
     });
+  };
+
+  const shareOrCopyArcadeInvite = (code: string,
+                                   btnEl: HTMLElement | null,
+                                   gameTitle: string = 'Sanctuary Match'): void => {
+    const shareUrl = `${window.location.origin}${window.location.pathname}?session=${code}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      void navigator.share({
+        title: `${gameTitle} (${code})`,
+        text: `Join my live ${gameTitle} table (${code})!`,
+        url: shareUrl
+      }).then(() => {
+        soundFX.playSelect();
+      }).catch(err => {
+        if ((err as { name?: string } | null)?.name !== 'AbortError') {
+          copyArcadeMatchLink(code, btnEl, gameTitle);
+        }
+      });
+      return;
+    }
+    copyArcadeMatchLink(code, btnEl, gameTitle);
   };
 
   // One participant id per page load, so reconnects and table switches keep the same identity
@@ -3782,6 +3851,14 @@ function main(): void {
           runMahjongBots();
         },
         ...playerListSeats(() => mahjongEngine)
+      }),
+      [ArcadeGameEnum.Checkers]: () => some({
+        engine: engineRef(() => checkersEngine),
+        rerender: () => {
+          renderCheckersTheater();
+          runCheckersBots();
+        },
+        ...playerListSeats(() => checkersEngine)
       })
     });
 
@@ -3925,7 +4002,8 @@ function main(): void {
       [ArcadeGameEnum.Avalon, ui.isAvalonVisible()],
       [ArcadeGameEnum.Set, ui.isSetVisible()],
       [ArcadeGameEnum.Solitaire, ui.isSolitaireVisible()],
-      [ArcadeGameEnum.Mahjong, ui.isMahjongVisible()]
+      [ArcadeGameEnum.Mahjong, ui.isMahjongVisible()],
+      [ArcadeGameEnum.Checkers, ui.isCheckersVisible()]
     ] as const).find(([, visible]) => visible)).map(([game]) => game);
 
   const arcadeTableSnapshotFor = (game: ArcadeGameEnum): unknown =>
@@ -4074,6 +4152,7 @@ function main(): void {
   const intentHandlers = createArcadeIntentHandlers({
     bardice: () => barDiceEngine,
     mahjong: () => mahjongEngine,
+    checkers: () => checkersEngine,
     uno: () => unoEngine,
     skipbo: () => skipboEngine,
     phase10: () => phase10Engine,
@@ -7073,9 +7152,10 @@ function main(): void {
       <button
         type="button"
         data-bardice-die="${dieIndex}"
-        ${canInteract ? '' : 'disabled'}
+        aria-disabled="${canInteract ? 'false' : 'true'}"
+        aria-pressed="${isHeld ? 'true' : 'false'}"
         aria-label="Die ${dieIndex + 1}: ${value === 1 ? 'Wild Ace (1)' : value}${isHeld ? ', farmed on rail' : ''}"
-        class="bar-die-ui relative grid grid-cols-3 grid-rows-3 p-2.5 sm:p-3 gap-0.5 ${isHeld ? 'is-held' : ''} ${isWildAce ? 'is-ace' : ''} ${!hasShakenThisTurn ? 'opacity-65' : ''} ${canInteract ? 'cursor-pointer' : 'cursor-default'}"
+        class="bar-die-ui relative grid grid-cols-3 grid-rows-3 gap-0.5 ${isHeld ? 'is-held' : ''} ${isWildAce ? 'is-ace' : ''} ${!hasShakenThisTurn ? 'opacity-90' : ''} ${canInteract ? 'cursor-pointer' : 'cursor-default'}"
       >
         ${pipGridHtml}
         ${heldBadge}
@@ -7289,7 +7369,6 @@ function main(): void {
     // 6. Action Dock Buttons
     domById<HTMLButtonElement>('bardice-btn-shake').map(btn => {
       btn.disabled = !canShakeAgain;
-      btn.classList.toggle('opacity-40', !canShakeAgain);
     });
     domById('bardice-btn-shake-label').map(lbl => {
       const nextShakeNum = Math.min(maxShakes, s.shakesUsedThisTurn + 1);
@@ -7322,7 +7401,7 @@ function main(): void {
       barDiceEngine.stepBotTurn().match({
         Ok: step => {
           if (step === 'shook') {
-            soundFX.playStoneSlide(0.28);
+            soundFX.playDiceCupShake();
           } else {
             soundFX.playSelect();
           }
@@ -7338,18 +7417,21 @@ function main(): void {
       el.classList.toggle('hidden', !isLive);
       el.classList.toggle('flex', isLive);
     });
+    if (isLive) {
+      domById('bardice-inline-join-bar').map(el => el.classList.add('hidden'));
+    }
     domById('bardice-live-code').map(el => {
       el.textContent = barDiceLiveCode;
     });
     domById('bardice-tab-ai').map(btn => {
       btn.className = !isLive
-        ? 'px-3 py-1 rounded-xl bg-amber-500 text-stone-950 font-bold text-[11px] transition'
-        : 'px-3 py-1 rounded-xl bg-transparent hover:bg-white/10 text-amber-300 font-bold text-[11px] transition';
+        ? 'bardice-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-amber-500 text-stone-950 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition'
+        : 'bardice-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-transparent hover:bg-white/10 text-amber-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition';
     });
     domById('bardice-tab-live').map(btn => {
       btn.className = isLive
-        ? 'px-3 py-1 rounded-xl bg-amber-500 text-stone-950 font-bold text-[11px] transition'
-        : 'px-3 py-1 rounded-xl bg-transparent hover:bg-white/10 text-amber-300 font-bold text-[11px] transition';
+        ? 'bardice-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-amber-500 text-stone-950 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition'
+        : 'bardice-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-transparent hover:bg-white/10 text-amber-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition';
     });
 
     if (isLive) {
@@ -7380,7 +7462,7 @@ function main(): void {
     }
     barDiceEngine.shakeCup().match({
       Ok: nextState => {
-        soundFX.playStoneSlide(0.32);
+        soundFX.playDiceCupShake();
         if (nextState.stage === BarDiceStageEnum.GameOver) {
           soundFX.playCathedralOrganAndBell();
         }
@@ -7494,6 +7576,10 @@ function main(): void {
     })
   );
 
+  domById('btn-bardice-share-native').map(btn =>
+    btn.addEventListener('click', () => shareOrCopyArcadeInvite(barDiceLiveCode, btn, 'Wisconsin Bar Dice'))
+  );
+
   domById('btn-bardice-copy-link').map(btn =>
     btn.addEventListener('click', () => copyArcadeMatchLink(barDiceLiveCode, btn, 'Wisconsin Bar Dice'))
   );
@@ -7504,6 +7590,69 @@ function main(): void {
 
   domById('bardice-live-code').map(el =>
     el.addEventListener('click', () => copyArcadeMatchCode(barDiceLiveCode, null, 'Wisconsin Bar Dice'))
+  );
+
+  domById('btn-bardice-live-chat').map(btn =>
+    btn.addEventListener('click', () => ui.toggleChatDrawer(true))
+  );
+
+  domById('btn-bardice-new-live-room').map(btn =>
+    btn.addEventListener('click', () => {
+      isLocalPlayerHost = true;
+      barDiceLiveCode = generateArcadeCode(GameCodePrefixEnum.BarDice);
+      const seats = domById<HTMLSelectElement>('bardice-seats-select')
+        .map(s => parseInt(s.value || '4', 10))
+        .getOrElse(4);
+      lastRenderedBarDiceRollSeq = 0;
+      lastRenderedBarDiceBannerKey = '';
+      barDiceEngine = new WisconsinBarDiceEngine(
+        seats,
+        verifiedPlayerName.getOrElse('You (Patron)')
+      );
+      setBarDiceMode(true);
+      ui.showTemporaryBanner(`Fresh Live Bar Dice Room ${barDiceLiveCode} created! Share invite with friends.`, 3000);
+    })
+  );
+
+  const submitBarDiceInlineJoin = (): void => {
+    const raw = domById<HTMLInputElement>('bardice-join-code-input')
+      .map(el => el.value)
+      .getOrElse('');
+    normalizeGameJoinCodeInput(raw, GameCodePrefixEnum.BarDice).match({
+      Some: code => {
+        isLocalPlayerHost = false;
+        domById('bardice-inline-join-bar').map(el => el.classList.add('hidden'));
+        promptJoinLiveSession(detectGameFromSessionCode(code), code);
+      },
+      None: () => {
+        ui.showTemporaryBanner('Enter a 4-character room code (e.g. 7K2M or BAR-7K2M) or invite link.', 2800);
+      }
+    });
+  };
+
+  domById('bardice-btn-toggle-join').map(btn =>
+    btn.addEventListener('click', () => {
+      domById('bardice-inline-join-bar').map(bar => {
+        const willShow = bar.classList.contains('hidden');
+        bar.classList.toggle('hidden', !willShow);
+        if (willShow) {
+          domById<HTMLInputElement>('bardice-join-code-input').map(inp => inp.focus());
+        }
+      });
+    })
+  );
+
+  domById('bardice-btn-join-submit').map(btn =>
+    btn.addEventListener('click', submitBarDiceInlineJoin)
+  );
+
+  domById<HTMLInputElement>('bardice-join-code-input').map(inp =>
+    inp.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitBarDiceInlineJoin();
+      }
+    })
   );
 
   // =========================================================================
@@ -8145,6 +8294,449 @@ function main(): void {
     el.addEventListener('click', () => copyArcadeMatchCode(mahjongLiveCode, null, 'Sanctuary Mahjong'))
   );
 
+  // =========================================================================
+  // Sanctuary Checkers Theater (Official 8x8 WCDF Draughts & Alpha-Beta AI)
+  // =========================================================================
+  let checkersEngine = new SanctuaryCheckersEngine('You (Crimson)', DifficultyEnum.Balanced);
+  let checkersLiveCode = generateArcadeCode(GameCodePrefixEnum.Checkers);
+  let selectedCheckersSq: Option<number> = none();
+  let lastRenderedCheckersMoveSeq = 0;
+  let lastRenderedCheckersStageKey = '';
+
+  const checkersSeats = turnTableSeat(
+    () => checkersEngine.state.players,
+    () => checkersEngine.state.currentTurnIndex
+  );
+
+  const renderCheckersTheater = (): void => {
+    scheduleArcadeStateSync();
+    const s = checkersEngine.state;
+    const counts = checkersEngine.getPieceCounts();
+    const isMyTurn = s.stage === CheckersStageEnum.Playing && checkersSeats.isLocalTurn();
+    const legalMoves = isMyTurn ? checkersEngine.getLegalMoves() : [];
+    const hasForcedJump = legalMoves.some(m => m.isCapture);
+
+    // During a multi-jump chain, auto-select the active jumping piece so the player taps the next landing square directly
+    s.mustContinueFrom.map(contSq => {
+      if (isMyTurn) {
+        selectedCheckersSq = some(contSq);
+      }
+    });
+    if (!isMyTurn) {
+      selectedCheckersSq = none();
+    } else {
+      selectedCheckersSq = selectedCheckersSq.filter(sq => legalMoves.some(m => m.from === sq));
+    }
+
+    const movesForSelected = selectedCheckersSq.fold(
+      () => [] as readonly (typeof legalMoves)[number][],
+      selSq => legalMoves.filter(m => m.from === selSq)
+    );
+    const movableOriginSquares = new Set(legalMoves.map(m => m.from));
+
+    domById<HTMLSelectElement>('checkers-difficulty-select').map(sel => {
+      sel.value = s.difficulty;
+    });
+    domById('checkers-difficulty-wrap').map(wrap => {
+      wrap.classList.toggle('hidden', isArcadeLive());
+    });
+
+    domById('checkers-count-crimson').map(el => {
+      el.textContent = `${counts.crimson}${counts.crimsonKings > 0 ? ` (${counts.crimsonKings}♔)` : ''}`;
+    });
+    domById('checkers-count-obsidian').map(el => {
+      el.textContent = `${counts.obsidian}${counts.obsidianKings > 0 ? ` (${counts.obsidianKings}♔)` : ''}`;
+    });
+    domById('checkers-forced-jump-pill').map(pill => {
+      pill.classList.toggle('hidden', !hasForcedJump);
+    });
+
+    // 1. Seats Strip
+    domById('checkers-seats-track').map(track => {
+      const localId = localSeatKeyFor('p1').getOrElse('p1');
+      track.innerHTML = s.players.map((p, idx) => {
+        const isTurn = s.stage === CheckersStageEnum.Playing && idx === s.currentTurnIndex;
+        const isWinner = s.winnerId.map(wid => wid === p.id).getOrElse(false);
+        const ownerParticipantId = fromNullable(liveSeatOwners[p.id]);
+        const canKick = isArcadeLive() &&
+          isLocalPlayerHost &&
+          ownerParticipantId.filter(oid => oid !== arcadeParticipantId).isSome();
+
+        const borderCls = isWinner
+          ? 'border-amber-300 bg-amber-950/75 ring-2 ring-amber-400/65'
+          : isTurn
+            ? 'border-rose-400 bg-rose-950/75 ring-2 ring-rose-400/45'
+            : 'border-white/15 bg-black/55';
+        const discBadge = p.color === CheckersColorEnum.Crimson ? '🔴' : '⚫';
+        const kickHtml = canKick
+          ? `<button type="button" data-kick-participant="${escapeHtml(ownerParticipantId.getOrElse(''))}" data-kick-name="${escapeHtml(p.name)}" class="ml-1 px-1.5 py-0.5 rounded bg-red-900/75 hover:bg-red-700 text-red-100 text-[9px] font-bold">✕</button>`
+          : '';
+
+        return `
+          <div class="px-3 py-1.5 rounded-xl border ${borderCls} flex items-center gap-2 min-w-[148px]">
+            <span>${discBadge}</span>
+            <div class="flex flex-col min-w-0 flex-1">
+              <span class="font-bold text-xs text-amber-100 truncate">${escapeHtml(p.name)}${p.id === localId ? ' (You)' : ''}</span>
+              <span class="text-[10px] font-mono text-stone-300">${p.isBot ? '🤖 AI' : '🧑 Human'} • Cap ${p.capturedCount} • W ${p.wins}</span>
+            </div>
+            ${kickHtml}
+          </div>
+        `;
+      }).join('');
+
+      track.querySelectorAll<HTMLElement>('[data-kick-participant]').forEach(btn => {
+        btn.addEventListener('click', (e: Event) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const targetId = btn.getAttribute('data-kick-participant') || '';
+          const targetName = btn.getAttribute('data-kick-name') || 'Challenger';
+          if (targetId) kickLiveParticipant(targetId, targetName);
+        });
+      });
+    });
+
+    // 2. 8x8 Rosewood & Onyx Checkers Grid
+    domById('checkers-board-grid').map(grid => {
+      const lastFrom = s.lastMove.map(lm => lm.from).getOrElse(-1);
+      const lastTo = s.lastMove.map(lm => lm.to).getOrElse(-1);
+
+      const cellsHtml: string[] = [];
+      for (let sq = 0; sq < 64; sq++) {
+        if (!isPlayableDarkSquare(sq)) {
+          cellsHtml.push('<div class="checkers-sq-light" aria-hidden="true"></div>');
+          continue;
+        }
+        const wcdfNum = squareToWcdfNumber(sq);
+        const pieceOpt = decodeCheckersCell(s.board[sq] ?? '.');
+        const targetMoveOpt = fromNullable(movesForSelected.find(m => m.to === sq));
+        const isSel = selectedCheckersSq.map(sel => sel === sq).getOrElse(false);
+        const isMovableOrigin = isMyTurn && movableOriginSquares.has(sq);
+        const isForcedPiece = hasForcedJump && isMovableOrigin;
+        const isLast = sq === lastFrom || sq === lastTo;
+
+        const innerHtml = pieceOpt.fold(
+          () => targetMoveOpt.fold(
+            () => '',
+            tm => `<span class="checkers-move-dot ${tm.isCapture ? 'is-jump' : ''}" aria-hidden="true"></span>`
+          ),
+          piece => {
+            const colorCls = piece.color === CheckersColorEnum.Crimson ? 'is-crimson' : 'is-obsidian';
+            const selCls = isSel ? 'is-selected' : '';
+            const forcedCls = isForcedPiece && !isSel ? 'is-forced' : '';
+            const crownHtml = piece.isKing
+              ? '<span class="text-sm sm:text-lg leading-none drop-shadow" aria-hidden="true">♔</span>'
+              : '';
+            return `<span data-checker-disc="${sq}" class="checker-disc ${colorCls} ${selCls} ${forcedCls}">${crownHtml}</span>`;
+          }
+        );
+
+        const labelDesc = pieceOpt.fold(
+          () => targetMoveOpt.fold(
+            () => `Square ${wcdfNum}, empty`,
+            tm => `Move to square ${wcdfNum}${tm.isCapture ? ' (capture jump)' : ''}`
+          ),
+          piece => `Square ${wcdfNum}: ${piece.color === CheckersColorEnum.Crimson ? 'Crimson' : 'Obsidian'} ${piece.isKing ? 'King' : 'Checker'}${isSel ? ', selected' : ''}`
+        );
+
+        const interactive = isMovableOrigin || targetMoveOpt.isSome();
+        cellsHtml.push(`
+          <button
+            type="button"
+            data-checkers-sq="${sq}"
+            aria-pressed="${isSel ? 'true' : 'false'}"
+            aria-disabled="${interactive ? 'false' : 'true'}"
+            aria-label="${escapeHtml(labelDesc)}"
+            class="checkers-sq-dark ${targetMoveOpt.isSome() ? 'is-target' : ''} ${isLast ? 'is-last-move' : ''} ${interactive ? 'cursor-pointer' : 'cursor-default'}"
+          >
+            <span class="pointer-events-none absolute top-0.5 left-1 text-[8px] font-mono text-amber-200/45 leading-none" aria-hidden="true">${wcdfNum}</span>
+            ${innerHtml}
+          </button>
+        `);
+      }
+
+      grid.innerHTML = cellsHtml.join('');
+
+      grid.querySelectorAll<HTMLElement>('[data-checkers-sq]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const sq = Number(btn.getAttribute('data-checkers-sq') ?? '-1');
+          if (!isMyTurn || sq < 0) return;
+
+          const chosenMoveOpt = fromNullable(movesForSelected.find(m => m.to === sq));
+          if (chosenMoveOpt.isSome()) {
+            const chosenMove = chosenMoveOpt.getOrThrow();
+            const localId = localSeatKeyFor('p1').getOrElse('p1');
+            if (isLiveGuest()) {
+              selectedCheckersSq = none();
+              sendArcadeIntent('chk_move', { from: chosenMove.from, to: chosenMove.to });
+              return;
+            }
+            checkersEngine.makeMove(localId, chosenMove.from, chosenMove.to).match({
+              Ok: nextState => {
+                selectedCheckersSq = nextState.mustContinueFrom;
+                if (nextState.stage !== CheckersStageEnum.Playing) {
+                  soundFX.playCathedralOrganAndBell();
+                } else {
+                  soundFX.playStoneSlide(chosenMove.isCapture ? 0.34 : 0.22);
+                }
+                renderCheckersTheater();
+                runCheckersBots();
+              },
+              Err: err => ui.showTemporaryBanner(err.message, 2400)
+            });
+            return;
+          }
+
+          if (movableOriginSquares.has(sq)) {
+            const wasSelected = selectedCheckersSq.map(cur => cur === sq).getOrElse(false);
+            selectedCheckersSq = wasSelected && s.mustContinueFrom.isNone() ? none() : some(sq);
+            soundFX.playSelect();
+            renderCheckersTheater();
+            return;
+          }
+
+          if (decodeCheckersCell(s.board[sq] ?? '.').isSome() && hasForcedJump) {
+            ui.showTemporaryBanner('Mandatory Capture Rule: You must jump with one of the highlighted pieces!', 2400);
+          }
+        });
+      });
+
+      if (s.moveSequence > lastRenderedCheckersMoveSeq) {
+        lastRenderedCheckersMoveSeq = s.moveSequence;
+        s.lastMove.map(lm => {
+          const landedDisc = grid.querySelector<HTMLElement>(`[data-checker-disc="${lm.to}"]`) ?? undefined;
+          animateCheckerHop(landedDisc, lm.capturedSquare.isSome(), lm.crownedKing);
+        });
+      }
+    });
+
+    // 3. Status Banner & WCDF Move Chronicle
+    domById('checkers-status-banner').map(banner => {
+      banner.textContent = s.historyText[s.historyText.length - 1] ?? 'Tap a piece to move!';
+      const stageKey = `${s.stage}:${s.winnerId.getOrElse('')}:${s.mustContinueFrom.getOrElse(-1)}`;
+      if (stageKey !== lastRenderedCheckersStageKey) {
+        lastRenderedCheckersStageKey = stageKey;
+        animateCheckersStatusBanner(banner);
+      }
+    });
+
+    domById('checkers-history-log').map(logEl => {
+      logEl.innerHTML = s.historyText
+        .slice(-14)
+        .reverse()
+        .map(line => `<div>• ${escapeHtml(line)}</div>`)
+        .join('');
+    });
+  };
+
+  const runCheckersBots = createBotDriver(
+    () => checkersEngine.state.stage !== CheckersStageEnum.Playing,
+    () => checkersSeats.isBotTurn(),
+    () => {
+      checkersEngine.stepBotTurn().match({
+        Ok: nextState => {
+          if (nextState.stage !== CheckersStageEnum.Playing) {
+            soundFX.playCathedralOrganAndBell();
+          } else {
+            soundFX.playStoneSlide(0.24);
+          }
+        },
+        Err: () => undefined
+      });
+    },
+    () => renderCheckersTheater()
+  );
+
+  const setCheckersLiveMode = (isLive: boolean): void => {
+    domById('checkers-live-session-info').map(el => {
+      el.classList.toggle('hidden', !isLive);
+      el.classList.toggle('flex', isLive);
+    });
+    if (isLive) {
+      domById('checkers-inline-join-bar').map(el => el.classList.add('hidden'));
+    }
+    domById('checkers-live-code').map(el => {
+      el.textContent = checkersLiveCode;
+    });
+    domById('checkers-tab-ai').map(btn => {
+      btn.className = !isLive
+        ? 'checkers-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 transition'
+        : 'checkers-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-transparent hover:bg-white/10 text-rose-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition';
+    });
+    domById('checkers-tab-live').map(btn => {
+      btn.className = isLive
+        ? 'checkers-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 transition'
+        : 'checkers-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-transparent hover:bg-white/10 text-rose-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition';
+    });
+
+    if (isLive) {
+      setupArcadeRealtimeSession(
+        ArcadeGameEnum.Checkers,
+        checkersLiveCode,
+        verifiedPlayerName.getOrElse('Crimson Challenger'),
+        () => {
+          renderCheckersTheater();
+          runCheckersBots();
+        }
+      );
+    } else {
+      disconnectActiveArcade();
+      if (typeof window !== 'undefined' && window.location.search) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    }
+    renderCheckersTheater();
+    runCheckersBots();
+  };
+
+  const resetCheckersMatch = (): void => {
+    if (blockGuestTableReset()) return;
+    selectedCheckersSq = none();
+    lastRenderedCheckersMoveSeq = 0;
+    lastRenderedCheckersStageKey = '';
+    const diff = domById<HTMLSelectElement>('checkers-difficulty-select')
+      .map(s => s.value as DifficultyEnum)
+      .getOrElse(DifficultyEnum.Balanced);
+    checkersEngine.startNewGame(diff, verifiedPlayerName.getOrElse('You (Crimson)'));
+    reseatAfterHostTableReset();
+    soundFX.playSelect();
+    renderCheckersTheater();
+    runCheckersBots();
+  };
+
+  domById('checkers-btn-new').map(btn =>
+    btn.addEventListener('click', resetCheckersMatch)
+  );
+
+  domById<HTMLSelectElement>('checkers-difficulty-select').map(sel =>
+    sel.addEventListener('change', () => {
+      if (blockGuestTableReset()) return;
+      checkersEngine.setDifficulty(sel.value as DifficultyEnum);
+      soundFX.playSelect();
+      renderCheckersTheater();
+      runCheckersBots();
+    })
+  );
+
+  domById('checkers-tab-ai').map(btn =>
+    btn.addEventListener('click', () => setCheckersLiveMode(false))
+  );
+
+  const launchHostLiveCheckers = (): void => {
+    isLocalPlayerHost = true;
+    checkersLiveCode = generateArcadeCode(GameCodePrefixEnum.Checkers);
+    setCheckersLiveMode(true);
+  };
+
+  domById('checkers-tab-live').map(btn =>
+    btn.addEventListener('click', launchHostLiveCheckers)
+  );
+  domById('checkers-btn-go-live').map(btn =>
+    btn.addEventListener('click', launchHostLiveCheckers)
+  );
+
+  domById('btn-checkers-share-native').map(btn =>
+    btn.addEventListener('click', () => shareOrCopyArcadeInvite(checkersLiveCode, btn, 'Sanctuary Checkers'))
+  );
+  domById('btn-checkers-copy-link').map(btn =>
+    btn.addEventListener('click', () => copyArcadeMatchLink(checkersLiveCode, btn, 'Sanctuary Checkers'))
+  );
+  domById('btn-checkers-copy-code').map(btn =>
+    btn.addEventListener('click', () => copyArcadeMatchCode(checkersLiveCode, btn, 'Sanctuary Checkers'))
+  );
+  domById('checkers-live-code').map(el =>
+    el.addEventListener('click', () => copyArcadeMatchCode(checkersLiveCode, null, 'Sanctuary Checkers'))
+  );
+  domById('btn-checkers-live-chat').map(btn =>
+    btn.addEventListener('click', () => ui.toggleChatDrawer(true))
+  );
+
+  domById('btn-checkers-new-live-room').map(btn =>
+    btn.addEventListener('click', () => {
+      isLocalPlayerHost = true;
+      checkersLiveCode = generateArcadeCode(GameCodePrefixEnum.Checkers);
+      selectedCheckersSq = none();
+      lastRenderedCheckersMoveSeq = 0;
+      checkersEngine.startNewGame(
+        checkersEngine.state.difficulty,
+        verifiedPlayerName.getOrElse('You (Crimson)')
+      );
+      setCheckersLiveMode(true);
+      ui.showTemporaryBanner(`Fresh Live Checkers Duel ${checkersLiveCode} created! Share invite with a friend.`, 3000);
+    })
+  );
+
+  const submitCheckersInlineJoin = (): void => {
+    const raw = domById<HTMLInputElement>('checkers-join-code-input')
+      .map(el => el.value)
+      .getOrElse('');
+    normalizeGameJoinCodeInput(raw, GameCodePrefixEnum.Checkers).match({
+      Some: code => {
+        isLocalPlayerHost = false;
+        domById('checkers-inline-join-bar').map(el => el.classList.add('hidden'));
+        promptJoinLiveSession(detectGameFromSessionCode(code), code);
+      },
+      None: () => {
+        ui.showTemporaryBanner('Enter a 4-character room code (e.g. 4P9X or CHK-4P9X) or invite link.', 2800);
+      }
+    });
+  };
+
+  domById('checkers-btn-toggle-join').map(btn =>
+    btn.addEventListener('click', () => {
+      domById('checkers-inline-join-bar').map(bar => {
+        const willShow = bar.classList.contains('hidden');
+        bar.classList.toggle('hidden', !willShow);
+        if (willShow) {
+          domById<HTMLInputElement>('checkers-join-code-input').map(inp => inp.focus());
+        }
+      });
+    })
+  );
+
+  domById('checkers-btn-join-submit').map(btn =>
+    btn.addEventListener('click', submitCheckersInlineJoin)
+  );
+
+  domById<HTMLInputElement>('checkers-join-code-input').map(inp =>
+    inp.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitCheckersInlineJoin();
+      }
+    })
+  );
+
+  handleArcadeChatButtonClick = (): void => {
+    if (isArcadeLive() || currentMode === GameModeEnum.Live) {
+      ui.toggleChatDrawer();
+      return;
+    }
+    if (ui.isBarDiceVisible()) {
+      isLocalPlayerHost = true;
+      barDiceLiveCode = generateArcadeCode(GameCodePrefixEnum.BarDice);
+      setBarDiceMode(true);
+      ui.toggleChatDrawer(true);
+      ui.showTemporaryBanner(`Live Tavern Room ${barDiceLiveCode} started! Share your invite so friends can chat & shake.`, 3200);
+      return;
+    }
+    if (ui.isCheckersVisible()) {
+      isLocalPlayerHost = true;
+      checkersLiveCode = generateArcadeCode(GameCodePrefixEnum.Checkers);
+      setCheckersLiveMode(true);
+      ui.toggleChatDrawer(true);
+      ui.showTemporaryBanner(`Live Checkers Duel ${checkersLiveCode} started! Share your invite so friends can chat & play.`, 3200);
+      return;
+    }
+    ui.toggleChatDrawer();
+    if (ui.isChatDrawerOpen()) {
+      ui.showTemporaryBanner('Switch to Live Table mode to chat with friends in real time!', 2800);
+    }
+  };
+
+  domById('checkers-btn-open-chat').map(btn =>
+    btn.addEventListener('click', () => handleArcadeChatButtonClick())
+  );
+
   // Arcade Hub Dual Buttons (Play vs AI & Play Live)
   document.querySelectorAll('[data-game-ai]').forEach(btn => {
     btn.addEventListener('click', (e: Event) => {
@@ -8225,6 +8817,12 @@ function main(): void {
         renderMahjongTheater();
         runMahjongBots();
         ui.showMahjong();
+      } else if (targetGame === 'checkers') {
+        ui.hideArcadeHub();
+        setCheckersLiveMode(false);
+        renderCheckersTheater();
+        runCheckersBots();
+        ui.showCheckers();
       } else if (targetGame && targetGame in ARCADE_GAMES) {
         const gameMeta = ARCADE_GAMES[targetGame];
         ui.setHubQuickJoinFeedback(
@@ -8306,6 +8904,12 @@ function main(): void {
         setMahjongLiveMode(true);
         renderMahjongTheater();
         ui.showMahjong();
+      } else if (targetGame === 'checkers') {
+        checkersLiveCode = generateArcadeCode(GameCodePrefixEnum.Checkers);
+        ui.hideArcadeHub();
+        setCheckersLiveMode(true);
+        renderCheckersTheater();
+        ui.showCheckers();
       } else if (targetGame && targetGame in ARCADE_GAMES) {
         const gameMeta = ARCADE_GAMES[targetGame];
         ui.setHubQuickJoinFeedback(
@@ -8339,7 +8943,7 @@ function main(): void {
       },
       None: () => {
         ui.setHubQuickJoinFeedback(
-          'Please enter a valid session code (e.g. BAR-XXXX, SANCT-XXXX, BJK-XXXX, POKER-XXXX, SKIP-XXXX, P10-XXXX, UNO-XXXX, AVALON-XXXX, SET-XXXX, MAHJ-XXXX) or match link.',
+          'Please enter a valid session code (e.g. BAR-XXXX, SANCT-XXXX, BJK-XXXX, POKER-XXXX, SKIP-XXXX, P10-XXXX, UNO-XXXX, AVALON-XXXX, SET-XXXX, MAHJ-XXXX, CHK-XXXX) or match link.',
           true
         );
       }
@@ -8700,7 +9304,12 @@ function main(): void {
 
     // URL search parameter & universal arcade game routing handling
     const route = resolveRoute(window.location.search);
-    if (route.showHub) {
+    const restoredLiveChess =
+      outcome.status === StorageLoadStatusEnum.Restored &&
+      Boolean(outcome.session && storeState.mode === GameModeEnum.Live && storeState.liveSession);
+    if (restoredLiveChess) {
+      ui.hideArcadeHub();
+    } else if (route.showHub) {
       ui.showArcadeHub();
     }
     // Resume must never block the rest of page initialization
@@ -8746,9 +9355,12 @@ function main(): void {
   // Setup store lifecycle listeners for pagehide, beforeunload, and visibilitychange
   chessStore.setupLifecycleListeners();
 
-  // Initial Sync & IndexedDB Restore
+  // Initial Sync, First-Load Arcade Hub & IndexedDB Restore
   syncBoardPiecesWithChessState();
   syncAllControlsUI();
+  if (resolveRoute(window.location.search).showHub) {
+    ui.showArcadeHub();
+  }
   void restoreSessionIfEnabled();
 
   // Main Render Animation Loop governed by Battery & Power Governor

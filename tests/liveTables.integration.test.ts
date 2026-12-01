@@ -13,8 +13,10 @@ import { BlackjackMultiSeatEngine } from '../src/games/blackjack/blackjackMultiS
 import { CathedralSolitaireEngine } from '../src/games/solitaire/solitaireEngine';
 import { WisconsinBarDiceEngine, type DieValue } from '../src/games/bardice/barDiceEngine';
 import { SanctuaryMahjongEngine } from '../src/games/mahjong/mahjongEngine';
+import { SanctuaryCheckersEngine } from '../src/games/checkers/checkersEngine';
 import { createMahjongTile } from '../src/games/mahjong/mahjongTiles';
-import { MahjongSuitEnum, PokerActionEnum, PokerVariantEnum } from '../src/constants/gameEnums';
+import { CheckersColorEnum, MahjongSuitEnum, PokerActionEnum, PokerVariantEnum } from '../src/constants/gameEnums';
+import { LiveChatClient, chatMessagesTopic } from '../src/realtime/liveChatClient';
 
 /**
  * End-to-end live tables without a browser: the host runs the real engine and intent handlers, every
@@ -63,6 +65,7 @@ const idsUnder = (value: unknown,
 const engines = (overrides: Partial<ArcadeIntentEngines>): ArcadeIntentEngines => ({
   bardice: () => new WisconsinBarDiceEngine(4, 'Host'),
   mahjong: () => new SanctuaryMahjongEngine(4, 'Host'),
+  checkers: () => new SanctuaryCheckersEngine('Host'),
   uno: () => new CardinalUnoEngine('Host', 4),
   skipbo: () => new SkipBoEngine('Host', 'Bot', 15, undefined, 4),
   phase10: () => new Phase10Engine('Host', 'Bot', undefined, 4),
@@ -353,6 +356,97 @@ describe('Live tables: host ↔ guest over the wire, every game', () => {
     expect((finalPub.publicTable.state as any).players[0].hand[0].hidden).toBeUndefined();
   });
 
+  it('checkers: host (Crimson) and guest (Obsidian) exchange chk_move intents, enforce forced jumps, and stay in sync', () => {
+    const host = new SanctuaryCheckersEngine('Crimson Host');
+    const guest = new SanctuaryCheckersEngine('Obsidian Guest');
+    host.claimSeatForHuman(1, 'Obsidian Guest');
+    const owners: SeatOwners = { p1: HOST, p2: GUEST };
+    const handlers = createArcadeIntentHandlers(engines({ checkers: () => host }));
+
+    // Guest cannot move on Crimson's opening turn; unseated stranger is rejected with Failure
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'chk_move', { from: 17, to: 26 }).getOrThrow()).toBe(false);
+    expect(applyArcadeIntent(handlers, owners, STRANGER, 'chk_move', { from: 40, to: 33 }).isFailure()).toBe(true);
+
+    // Host plays opening Crimson move: sq 40 -> sq 33
+    expect(host.makeMove('p1', 40, 33).isSuccess()).toBe(true);
+    expect(host.state.turnColor).toBe(CheckersColorEnum.Obsidian);
+
+    // Sync public table over JSON wire to guest
+    const snap1 = wire(exportTableSnapshot(host, { owners, game: null }));
+    expect(importTableSnapshot(guest, snap1).isSuccess()).toBe(true);
+    expect(guest.state.board).toEqual(host.state.board);
+
+    // Guest plays Obsidian move via chk_move intent: sq 19 -> sq 26 (setting up a jump!)
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'chk_move', { from: 19, to: 26 }).getOrThrow()).toBe(true);
+    expect(host.state.turnColor).toBe(CheckersColorEnum.Crimson);
+
+    // Host is now forced to jump sq 33 over sq 26 -> landing sq 19!
+    expect(host.makeMove('p1', 42, 35).isFailure()).toBe(true);
+    expect(host.makeMove('p1', 33, 19).isSuccess()).toBe(true);
+    expect(host.state.players[0]!.capturedCount).toBe(1);
+
+    const snap2 = wire(exportTableSnapshot(host, { owners, game: null }));
+    expect(importTableSnapshot(guest, snap2).isSuccess()).toBe(true);
+    expect(guest.state.players[0]!.capturedCount).toBe(1);
+    expect(guest.state.board[26]).toBe('.');
+    expect(guest.state.board[19]).toBe('r');
+  });
+
+  it('live chat: Bar Dice and Checkers rooms scope chat topics strictly by session code and deliver sanitized messages', async () => {
+    const barCode = 'BAR-7K2M';
+    const chkCode = 'CHK-4P9X';
+    expect(decodeURIComponent(chatMessagesTopic(barCode))).toContain(`txt_session_code=\\"${barCode}\\"`);
+    expect(decodeURIComponent(chatMessagesTopic(chkCode))).toContain(`txt_session_code=\\"${chkCode}\\"`);
+    expect(chatMessagesTopic(barCode)).not.toBe(chatMessagesTopic(chkCode));
+
+    const postedPayloads: Record<string, unknown>[] = [];
+    const prevFetch = globalThis.fetch;
+    (globalThis as unknown as { fetch: typeof fetch }).fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST' && typeof init.body === 'string') {
+        const body = JSON.parse(init.body) as Record<string, unknown>;
+        postedPayloads.push(body);
+        return new Response(
+          JSON.stringify({
+            id: `msg_${postedPayloads.length}`,
+            txt_session_code: body.txt_session_code ?? barCode,
+            txt_sender_id: body.txt_sender_id ?? HOST,
+            txt_sender_name: body.txt_sender_name ?? 'Tavern Host',
+            txt_sender_role: body.txt_sender_role ?? 'host',
+            txt_message: body.txt_message ?? '',
+            int_created_at: 1700000000000
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }) as typeof fetch;
+
+    try {
+      const chat = new LiveChatClient({
+        baseUrl: 'https://web-chess.pockethost.io',
+        sessionCode: barCode,
+        senderName: 'Tavern Host',
+        senderRole: 'host',
+        senderId: HOST,
+        minIntervalMs: 0
+      });
+      const received: string[] = [];
+      chat.onMessage(m => received.push(m.txt_message));
+
+      const sendRes = await chat.sendMessage('Shake High Aces! 🎲🍻');
+      expect(sendRes.isSuccess()).toBe(true);
+      expect(postedPayloads.length).toBe(1);
+      expect(postedPayloads[0]!.txt_session_code).toBe(barCode);
+      expect(received).toContain('Shake High Aces! 🎲🍻');
+      chat.disconnect();
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
   it('solitaire: spectators mirror the player board exactly and cannot change it', () => {
     const player = new CathedralSolitaireEngine();
     const spectator = new CathedralSolitaireEngine();
@@ -384,7 +478,8 @@ describe('Live tables: host ↔ guest over the wire, every game', () => {
       ['avalon_assassinate', { targetId: 'p1' }, assassin],
       ['avalon_quest', { pass: true }, 'p1'],
       ['mahj_tsumo', {}, 'p1'],
-      ['mahj_concealed_kong', {}, 'p1']
+      ['mahj_concealed_kong', {}, 'p1'],
+      ['chk_move', { from: 40, to: 33 }, 'p1']
     ];
     intents.forEach(([type, payload, seat]) =>
       expect(typeof applyArcadeIntent(handlers, { [seat]: GUEST }, GUEST, type, payload).getOrThrow()).toBe('boolean'));

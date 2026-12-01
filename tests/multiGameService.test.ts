@@ -307,7 +307,35 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     expect(histCount.count).toBe(2);
   });
 
-  it('prunes all stale 3+ day old sessions across all 10 arcade DB tables while strictly preserving do_not_delete = 1 and fresh games', () => {
+  it('manages Sanctuary Checkers sessions, seats, moves, events, snapshots, and history partitions', () => {
+    const db = initDb();
+    const service = new MultiGameService(db);
+
+    const chkRes = service.createCheckersSession('CHK-CROWN', false);
+    expect(chkRes.isSuccess()).toBe(true);
+    const session = chkRes.getOrThrow();
+
+    expect(service.addCheckersSeat(session.id, 1, 'usr_p1', 'Alice', 'r', false).isSuccess()).toBe(true);
+    expect(service.addCheckersSeat(session.id, 2, 'bot_p2', 'Aldous Bot', 'b', true).isSuccess()).toBe(true);
+
+    expect(service.recordCheckersMove(session.id, 1, 'usr_p1', 40, 33, '21-17', false, false).isSuccess()).toBe(true);
+    expect(service.recordCheckersMove(session.id, 2, 'usr_p1', 33, 19, '17x10', true, true).isSuccess()).toBe(true);
+    expect(service.recordCheckersEvent(session.id, 1, 'king_crowned', '{"square":3}').isSuccess()).toBe(true);
+
+    expect(service.archiveCheckersSnapshot('CHK-CROWN', 'Alice', 24, true, '{}').isSuccess()).toBe(true);
+    expect(service.archiveCheckersSnapshot('CHK-DRAW', 'Draw', 80, false, '{}').isSuccess()).toBe(true);
+
+    const migrateRes = service.migrateCheckersSnapshotsToHistory();
+    expect(migrateRes.isSuccess()).toBe(true);
+    expect(migrateRes.getOrThrow()).toBe(2);
+
+    const histCount = db.query('SELECT COUNT(*) as count FROM tbl_archived_chk_snapshots_history').get() as {
+      count: number;
+    };
+    expect(histCount.count).toBe(2);
+  });
+
+  it('prunes all stale 3+ day old sessions across all 11 arcade DB tables while strictly preserving do_not_delete = 1 and fresh games', () => {
     const db = initDb();
     const service = new MultiGameService(db);
     const now = Date.now();
@@ -319,6 +347,8 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     service.createBarDiceSession('BAR-PINNED', true);
     service.createMahjongSession('MAHJ-STALE', 'tabletop', false);
     service.createMahjongSession('MAHJ-PINNED', 'tabletop', true);
+    service.createCheckersSession('CHK-STALE', false);
+    service.createCheckersSession('CHK-PINNED', true);
     service.createBlackjackSession('BJK-STALE', 10, 500, false);
     service.createBlackjackSession('BJK-PINNED', 10, 500, true);
     service.createBlackjackSession('BJK-FRESH', 10, 500, false);
@@ -339,6 +369,7 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     const tables = [
       'tbl_bar_sessions',
       'tbl_mahj_sessions',
+      'tbl_chk_sessions',
       'tbl_bjk_sessions',
       'tbl_res_sessions',
       'tbl_uno_sessions',
@@ -357,10 +388,11 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     expect(pruneRes.isSuccess()).toBe(true);
     const report = pruneRes.getOrThrow();
 
-    // Exactly 10 stale unpinned sessions (1 per game) should be pruned
-    expect(report.totalPruned).toBe(10);
+    // Exactly 11 stale unpinned sessions (1 per game) should be pruned
+    expect(report.totalPruned).toBe(11);
     expect(report.prunedByGame.bardice).toEqual(['BAR-STALE']);
     expect(report.prunedByGame.mahjong).toEqual(['MAHJ-STALE']);
+    expect(report.prunedByGame.checkers).toEqual(['CHK-STALE']);
     expect(report.prunedByGame.blackjack).toEqual(['BJK-STALE']);
     expect(report.prunedByGame.avalon).toEqual(['AVALON-STALE']);
     expect(report.prunedByGame.uno).toEqual(['UNO-STALE']);
@@ -591,6 +623,67 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     expect(service.recordMahjongEvent('invalid-mahj', 1, 'evt', '{}').isFailure()).toBe(true);
     expect(service.archiveMahjongSnapshot('MAHJ-FAIL', 'tabletop', 'Winner', 3, false, '{}').isFailure()).toBe(true);
     expect(service.migrateMahjongSnapshotsToHistory().isFailure()).toBe(true);
+
+    // 12D. Sanctuary Checkers failure
+    const chkRes = service.createCheckersSession('CHK-FAIL');
+    expect(chkRes.isFailure()).toBe(true);
+    const chkErr = chkRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(chkErr.code).toBe('ERR_DB_CHK_CREATE_SESSION');
+
+    const chkSeatRes = service.addCheckersSeat('invalid-chk', 1, 'usr_1', 'Player', 'r', false);
+    expect(chkSeatRes.isFailure()).toBe(true);
+    const chkSeatErr = chkSeatRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(chkSeatErr.code).toBe('ERR_DB_CHK_ADD_SEAT');
+
+    const chkMoveRes = service.recordCheckersMove('invalid-chk', 1, 'usr_1', 40, 33, '21-17', false, false);
+    expect(chkMoveRes.isFailure()).toBe(true);
+    const chkMoveErr = chkMoveRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(chkMoveErr.code).toBe('ERR_DB_CHK_RECORD_MOVE');
+
+    const chkEvtRes = service.recordCheckersEvent('invalid-chk', 1, 'king_crowned', '{}');
+    expect(chkEvtRes.isFailure()).toBe(true);
+    const chkEvtErr = chkEvtRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(chkEvtErr.code).toBe('ERR_DB_CHK_RECORD_EVENT');
+
+    const chkSnapRes = service.archiveCheckersSnapshot('CHK-FAIL', 'Winner', 24, false, '{}');
+    expect(chkSnapRes.isFailure()).toBe(true);
+    const chkSnapErr = chkSnapRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(chkSnapErr.code).toBe('ERR_DB_CHK_ARCHIVE_SNAPSHOT');
+
+    const chkMigRes = service.migrateCheckersSnapshotsToHistory();
+    expect(chkMigRes.isFailure()).toBe(true);
+    const chkMigErr = chkMigRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(chkMigErr.code).toBe('ERR_DB_CHK_MIGRATE_HISTORY');
 
     // 13. Pruner failure
     const pruneRes = service.pruneAllStaleArcadeGames(3);

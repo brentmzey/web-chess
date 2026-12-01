@@ -1,8 +1,12 @@
 {
   "name": "wizard-chess-3d",
-  "version": "1.5.0-rc.18",
-  "description": "High Gothic Basilica 3D Wizard's Chess with procedural Web Audio, Three.js and AI engine",
+  "version": "1.5.0-rc.19",
+  "description": "High Gothic Basilica 3D Wizard's Chess & 12-Game Sanctuary Arcade with procedural Web Audio, Three.js and AI engines",
   "type": "module",
+  "engines": {
+    "node": ">=24.0.0",
+    "bun": ">=1.4.0"
+  },
   "scripts": {
     "dev": "vite",
     "server": "bun run src/server/index.ts",
@@ -23,16 +27,16 @@
     "dayjs": "^1.11.23",
     "gsap": "^3.15.1",
     "three": "^0.160.0",
-    "tslog": "^5.2.0",
+    "tslog": "^5.5.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/bun": "latest",
+    "@types/bun": "^1.4.5",
     "@types/three": "^0.160.0",
-    "autoprefixer": "^10.4.19",
-    "postcss": "^8.4.38",
-    "tailwindcss": "^3.4.4",
-    "typescript": "^5.4.5",
-    "vite": "^5.3.1"
+    "autoprefixer": "^10.7.1",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21"
   }
 }

@@ -60,7 +60,8 @@ export enum ArcadeGameEnum {
   SkipBo = 'skipbo',
   Set = 'set',
   Solitaire = 'solitaire',
-  Mahjong = 'mahjong'
+  Mahjong = 'mahjong',
+  Checkers = 'checkers'
 }
 
 export enum GameCodePrefixEnum {
@@ -74,7 +75,8 @@ export enum GameCodePrefixEnum {
   SkipBo = 'SKIP-',
   Set = 'SET-',
   Solitaire = 'SOL-',
-  Mahjong = 'MAHJ-'
+  Mahjong = 'MAHJ-',
+  Checkers = 'CHK-'
 }
 
 export enum AIModelEnum {
@@ -459,8 +461,27 @@ export const REAL_LIFE_GAME_CAPACITIES: Record<ArcadeGameEnum, GameCapacityConfi
     maxPlayers: 4,
     standardTableSeats: 4,
     description: '2 to 4 Players (Classical / Hong Kong Tabletop Mahjong) + 144-Tile Shanghai Solitaire Mode'
+  },
+  [ArcadeGameEnum.Checkers]: {
+    game: ArcadeGameEnum.Checkers,
+    minPlayers: 2,
+    maxPlayers: 2,
+    standardTableSeats: 2,
+    description: '2 Players (WCDF / ACF Official 8x8 American Checkers & English Draughts) + Live Spectators'
   }
 };
+
+export enum CheckersColorEnum {
+  Crimson = 'r',
+  Obsidian = 'b'
+}
+
+export enum CheckersStageEnum {
+  Playing = 'playing',
+  CrimsonWon = 'crimson-won',
+  ObsidianWon = 'obsidian-won',
+  Draw = 'draw'
+}
 
 export enum SolitaireStageEnum {
   Playing = 'playing',

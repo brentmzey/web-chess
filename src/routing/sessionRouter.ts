@@ -13,6 +13,7 @@ export type ArcadeGameType =
   | 'set'
   | 'solitaire'
   | 'mahjong'
+  | 'checkers'
   | ArcadeGameEnum;
 
 export interface ArcadeGameMetadata {
@@ -160,6 +161,18 @@ export const ARCADE_GAMES: Record<string, ArcadeGameMetadata> = {
     badgeText: 'Dual Mode • Live & Playable',
     isAvailable: true,
     phaseNumber: 10
+  },
+  [ArcadeGameEnum.Checkers]: {
+    id: ArcadeGameEnum.Checkers,
+    title: 'Sanctuary Checkers',
+    tagline: 'Official 8×8 WCDF American Checkers with forced jumps, multi-jump chains, King coronations & Alpha-Beta AI.',
+    codePrefix: GameCodePrefixEnum.Checkers,
+    minPlayers: 2,
+    maxPlayers: 2,
+    icon: 'apps',
+    badgeText: 'Live & Playable',
+    isAvailable: true,
+    phaseNumber: 11
   }
 };
 
@@ -186,6 +199,7 @@ export function detectGameFromSessionCode(code: string): ArcadeGameType {
   if (normalized.startsWith(GameCodePrefixEnum.Set)) return ArcadeGameEnum.Set;
   if (normalized.startsWith(GameCodePrefixEnum.Solitaire)) return ArcadeGameEnum.Solitaire;
   if (normalized.startsWith(GameCodePrefixEnum.Mahjong)) return ArcadeGameEnum.Mahjong;
+  if (normalized.startsWith(GameCodePrefixEnum.Checkers)) return ArcadeGameEnum.Checkers;
 
   // Default fallback for legacy or custom session codes
   return ArcadeGameEnum.Chess;
@@ -193,6 +207,8 @@ export function detectGameFromSessionCode(code: string): ArcadeGameType {
 
 /**
  * Resolves the application route from a URL search query string (e.g. window.location.search).
+ * When no `game` or `session` parameter is present (initial first-page load), opens the
+ * Sanctuary Arcade Hub (`showHub: true`) unless explicitly suppressed with `?hub=false` or `?hub=0`.
  */
 export function resolveRoute(searchString: string): RouteResolution {
   const params = new URLSearchParams(searchString.startsWith('?') ? searchString : `?${searchString}`);
@@ -235,12 +251,22 @@ export function resolveRoute(searchString: string): RouteResolution {
     };
   }
 
-  // Default initial load: if no query params at all, show the chess game with quick hub launcher
+  // Explicit opt-out (`?hub=false` or `?hub=0`) lands directly on Sanctuary Chess
+  if (hubParam === 'false' || hubParam === '0') {
+    return {
+      game: 'chess',
+      sessionCode: none(),
+      isDirectJoin: false,
+      showHub: false
+    };
+  }
+
+  // Default first-page load: present the Sanctuary Arcade Hub so the player chooses their game
   return {
     game: 'chess',
     sessionCode: none(),
     isDirectJoin: false,
-    showHub: false
+    showHub: true
   };
 }
 
@@ -292,5 +318,26 @@ export function extractSessionCodeOrUrl(input: string): Option<{ game: ArcadeGam
   return some({
     game: detectGameFromSessionCode(rawCode),
     code: rawCode
+  });
+}
+
+/**
+ * Normalizes an in-theater join input (full invite URL, prefixed code like `BAR-7K2M`, or short
+ * 3–8 character alphanumeric suffix like `7K2M`) into a canonical uppercase session code.
+ */
+export function normalizeGameJoinCodeInput(rawInput: string,
+                                           defaultPrefix: GameCodePrefixEnum): Option<string> {
+  return extractSessionCodeOrUrl(rawInput).flatMap(({ code }) => {
+    const clean = code.trim().toUpperCase();
+    if (!clean) {
+      return none();
+    }
+    if (clean.includes('-')) {
+      return /^[A-Z0-9]+-[A-Z0-9]{2,12}$/.test(clean) ? some(clean) : none();
+    }
+    if (/^[A-Z0-9]{3,8}$/.test(clean)) {
+      return some(`${defaultPrefix}${clean}`);
+    }
+    return none();
   });
 }

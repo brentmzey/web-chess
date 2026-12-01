@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with `RC#` Release Candidates (`X.Y.Z-rc.N`).
 Every general feature change or application behavior update is consolidated under the active `RC#` entry until `main` is pushed to remote, which triggers a production **Build & Release**.
 
+## [1.5.0-rc.19] - 2026-12-01
+### Fixed
+- **Wisconsin Bar Dice Solid Ivory Dice & High-Contrast Pip Rendering (`src/styles/main.css`, `src/games/bardice/barDiceAnimator.ts`)**:
+  - Added solid ivory surface gradients, 3D beveled borders, obsidian non-Ace pips, crimson bullseye Wild Ace pips, golden farmed/Ace state borders, and `@media (forced-colors: active)` system-color fallbacks on `.bar-die-ui` and `.bar-die-pip` so Tailwind's transparent button preflight never leaves dice invisible against dark mahogany felt, plus `clearProps: 'boxShadow'` on Wild Ace GSAP pulse tweens.
+  - Added a dedicated mobile 5-column non-wrapping `#bardice-dice-tray` layout (`max-width: 639px`) so all 5 dice stay side-by-side on phone screens without scrolling or clipping.
+### Added
+- **Synchronized Leather Dice Cup Shake, Slam & Procedural Audio (`src/games/bardice/barDiceAnimator.ts`, `src/audio/CathedralSoundEngine.ts`)**:
+  - Upgraded `animateLeatherCupSlam` to a 6-beat vigorous leather cup rattle (`0.00s–0.33s`), mahogany rail slam squash/stretch + shockwave (`0.33s`), and synchronized `animateRolledDiceElements` spill-out (`CUP_SLAM_IMPACT_DELAY_SEC = 0.33`), honoring `prefers-reduced-motion: reduce` (`prefersReducedTavernMotion`).
+  - Added `playDiceCupShake()` to `CathedralSoundEngine` synthesizing 5 bandpass-filtered ivory-on-leather rattle clacks followed by a `132→38 Hz` mahogany rail slam thud.
+- **Sanctuary Checkers — `#12` in the Sanctuary Arcade Hub (`CHK-`, Official 8×8 WCDF American Checkers / Draughts)**:
+  - Codified WCDF rules in [`docs/CHECKERS_SPEC.md`](./docs/CHECKERS_SPEC.md) and implemented pure functional `SanctuaryCheckersEngine` (`src/games/checkers/checkersEngine.ts`) + GSAP animator (`src/games/checkers/checkersAnimator.ts`): 32 playable dark squares (`1–32` WCDF notation), 12 Crimson vs 12 Obsidian pieces, mandatory jump captures (`ERR_CHECKERS_FORCED_JUMP`), multi-jump continuation chains (`mustContinueFrom`), King's-Row coronation ending the turn immediately, stalemate = loss, 40-move (`80`-ply) & threefold-repetition draws, and Cautious/Balanced/Ruthless Alpha-Beta AI (`stepBotTurn`).
+  - Full live multiplayer integration (`chk_move` Zod intent, `arcadeIntentHandlers`, `TableSeatManager` hot-swap), Hungarian SQLite & PocketBase tables (`tbl_chk_sessions`, `tbl_chk_seats`, `tbl_chk_moves`, `tbl_chk_events`, `tbl_archived_chk_snapshots`, `tbl_archived_chk_snapshots_history`, `idx_chk_cleanup_composite`), `pb_hooks/sanctuary_maintenance.js` 3-day stale cleanup, and responsive `dvh`-bounded `#checkers-modal` theater.
+### Changed
+- **First-Load Arcade Hub Game Selector (`src/routing/sessionRouter.ts`, `src/main.ts`)**:
+  - Bare `/` page loads now open the 12-game Sanctuary Arcade Suite Hub immediately (`resolveRoute('')` → `showHub: true`, with `?hub=false` opt-out and automatic bypass for `?game=...`, `?session=...`, or active Live Chess session reconnection).
+- **Mobile-First Streamlined Bar Dice, Checkers & 1-Tap Live Chat UX (`index.html`, `src/main.ts`, `src/routing/sessionRouter.ts`)**:
+  - Enlarged touch targets (`≥ 42–56px`), added inline `Join Code` bars (`normalizeGameJoinCodeInput` accepting bare 4-char codes like `7K2M` as well as `BAR-7K2M` / `CHK-4P9X` or full URLs), native mobile Web Share (`Share Invite` + clipboard error feedback), `New Live Room` 1-tap reset, and automatic Live Room creation when clicking `Live Chat` from solo Bar Dice or Checkers.
+- **Netlify & Local Runtime / Package LTS Alignment (`netlify.toml`, `.nvmrc`, `.node-version`, `.bun-version`, `package.json`)**:
+  - Aligned local and Netlify build environments to **Node.js `26` Active LTS (`lts/lithium`)** and pinned **Bun `1.4.5`**, plus updated `tslog`, `@types/bun`, `postcss`, `autoprefixer`, `tailwindcss`, `typescript`, and `vite` within tested SemVer ranges.
+
 ## [1.5.0-rc.18] - 2026-11-30
 ### Changed
 - **First-Class Timed Chess Controls Across All AI, Neural Net, Gemini Nano & Pass-and-Play Modes (`src/engine/chessClock.ts`, `src/ui/uiController.ts`, `src/main.ts`, `index.html`)**:

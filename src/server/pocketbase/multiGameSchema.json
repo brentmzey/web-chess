@@ -795,6 +795,73 @@
       ]
     },
     {
+      "name": "tbl_chk_sessions",
+      "type": "base",
+      "listRule": "",
+      "viewRule": "",
+      "createRule": "",
+      "updateRule": "",
+      "deleteRule": null,
+      "fields": [
+        { "name": "session_code", "type": "text", "required": true, "max": 32 },
+        { "name": "status", "type": "text", "required": false, "max": 32 },
+        { "name": "turn_color", "type": "text", "required": false, "max": 8 },
+        { "name": "ply_count", "type": "number", "required": false, "onlyInt": true, "min": 0 },
+        { "name": "winner_name", "type": "text", "required": false, "max": 64 },
+        { "name": "do_not_delete", "type": "bool", "required": false },
+        { "name": "created", "type": "autodate", "onCreate": true, "onUpdate": false },
+        { "name": "updated", "type": "autodate", "onCreate": true, "onUpdate": true }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_chk_session_code` ON `tbl_chk_sessions` (`session_code`)",
+        "CREATE INDEX `idx_chk_cleanup_composite` ON `tbl_chk_sessions` (`do_not_delete`, `updated`, `status`)"
+      ]
+    },
+    {
+      "name": "tbl_archived_chk_snapshots",
+      "type": "base",
+      "listRule": "",
+      "viewRule": "",
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "fields": [
+        { "name": "txt_session_code", "type": "text", "required": true },
+        { "name": "txt_winner_name", "type": "text", "required": false },
+        { "name": "int_total_plies", "type": "number", "required": false },
+        { "name": "bln_do_not_delete", "type": "bool", "required": false },
+        { "name": "json_snapshot_payload", "type": "json", "required": false },
+        { "name": "created", "type": "autodate", "onCreate": true, "onUpdate": false },
+        { "name": "updated", "type": "autodate", "onCreate": true, "onUpdate": true }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_snap_chk_code` ON `tbl_archived_chk_snapshots` (`txt_session_code`)",
+        "CREATE INDEX `idx_snap_chk_created` ON `tbl_archived_chk_snapshots` (`created`)"
+      ]
+    },
+    {
+      "name": "tbl_archived_chk_snapshots_history",
+      "type": "base",
+      "listRule": "",
+      "viewRule": "",
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "fields": [
+        { "name": "txt_session_code", "type": "text", "required": true },
+        { "name": "txt_winner_name", "type": "text", "required": false },
+        { "name": "int_total_plies", "type": "number", "required": false },
+        { "name": "bln_do_not_delete", "type": "bool", "required": false },
+        { "name": "json_snapshot_payload", "type": "json", "required": false },
+        { "name": "created", "type": "autodate", "onCreate": true, "onUpdate": false },
+        { "name": "updated", "type": "autodate", "onCreate": true, "onUpdate": true }
+      ],
+      "indexes": [
+        "CREATE INDEX `idx_hist_snap_chk_code` ON `tbl_archived_chk_snapshots_history` (`txt_session_code`)",
+        "CREATE INDEX `idx_hist_snap_chk_created` ON `tbl_archived_chk_snapshots_history` (`created`)"
+      ]
+    },
+    {
       "name": "tbl_arcade_tables",
       "type": "base",
       "listRule": "",

@@ -12,9 +12,10 @@ describe('ConfigClient - Client-Side Database-Driven Dynamic UI Synchronization'
 
   it('initializes with canonical local defaults without needing a remote network call', () => {
     const allGames = client.getAllActiveGames();
-    expect(allGames.length).toBe(11);
+    expect(allGames.length).toBe(12);
     expect(allGames[0]?.txt_game_key).toBe(ArcadeGameEnum.BarDice);
     expect(allGames[10]?.txt_game_key).toBe(ArcadeGameEnum.Mahjong);
+    expect(allGames[11]?.txt_game_key).toBe(ArcadeGameEnum.Checkers);
 
     const chessConfig = client.getGameConfig(ArcadeGameEnum.Chess);
     expect(chessConfig.isSome()).toBe(true);

@@ -94,6 +94,11 @@ export const ARCADE_CLEANUP_COLLECTIONS = [
     sessionCol: 'tbl_mahj_sessions',
     snapCol: 'tbl_archived_mahj_snapshots',
     histCol: 'tbl_archived_mahj_snapshots_history'
+  },
+  {
+    sessionCol: 'tbl_chk_sessions',
+    snapCol: 'tbl_archived_chk_snapshots',
+    histCol: 'tbl_archived_chk_snapshots_history'
   }
 ] as const;
 

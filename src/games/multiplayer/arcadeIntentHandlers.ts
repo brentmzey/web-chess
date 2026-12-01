@@ -10,6 +10,7 @@ import type { AvalonEngine } from '../avalon/avalonEngine';
 import type { SetEngine } from '../set/setEngine';
 import type { WisconsinBarDiceEngine } from '../bardice/barDiceEngine';
 import type { SanctuaryMahjongEngine } from '../mahjong/mahjongEngine';
+import type { SanctuaryCheckersEngine } from '../checkers/checkersEngine';
 import {
   parseArcadeIntent,
   type ArcadeIntent,
@@ -31,6 +32,7 @@ export interface ArcadeIntentEngines {
   readonly set: () => SetEngine;
   readonly bardice: () => WisconsinBarDiceEngine;
   readonly mahjong: () => SanctuaryMahjongEngine;
+  readonly checkers: () => SanctuaryCheckersEngine;
   readonly ensureBjkBettingStage: () => void;
   readonly castAvalonBotQuestCards: () => void;
 }
@@ -115,7 +117,10 @@ export const createArcadeIntentHandlers = (e: ArcadeIntentEngines): ArcadeIntent
     playerTurnIs(e.mahjong().state.players, e.mahjong().state.currentTurnIndex, seat) &&
     e.mahjong().declareConcealedKong(seat).isSuccess(),
   mahj_claim: (p, seat) =>
-    e.mahjong().respondToClaimWindow(seat, p.action as MahjongClaimActionEnum, p.chowTileIds).isSuccess()
+    e.mahjong().respondToClaimWindow(seat, p.action as MahjongClaimActionEnum, p.chowTileIds).isSuccess(),
+  chk_move: (p, seat) =>
+    playerTurnIs(e.checkers().state.players, e.checkers().state.currentTurnIndex, seat) &&
+    e.checkers().makeMove(seat, p.from, p.to).isSuccess()
 });
 
 /**

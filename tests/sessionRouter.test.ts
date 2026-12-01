@@ -4,8 +4,10 @@ import {
   buildArcadeGameUrl,
   detectGameFromSessionCode,
   extractSessionCodeOrUrl,
+  normalizeGameJoinCodeInput,
   resolveRoute
 } from '../src/routing/sessionRouter';
+import { GameCodePrefixEnum } from '../src/constants/gameEnums';
 
 describe('Sanctuary Arcade Session Router & URL Deep-Linking', () => {
   it('detects game type accurately from session code prefix', () => {
@@ -25,18 +27,26 @@ describe('Sanctuary Arcade Session Router & URL Deep-Linking', () => {
     expect(detectGameFromSessionCode('skip-1234')).toBe('skipbo');
     expect(detectGameFromSessionCode('SET-GEOM')).toBe('set');
     expect(detectGameFromSessionCode('set-gf34')).toBe('set');
+    expect(detectGameFromSessionCode('BAR-7K2M')).toBe('bardice');
+    expect(detectGameFromSessionCode('MAHJ-EAST')).toBe('mahjong');
+    expect(detectGameFromSessionCode('CHK-4P9X')).toBe('checkers');
+    expect(detectGameFromSessionCode('chk-king')).toBe('checkers');
 
     // Unknown or legacy code defaults gracefully to chess
     expect(detectGameFromSessionCode('UNKNOWN-CODE')).toBe('chess');
     expect(detectGameFromSessionCode('')).toBe('chess');
   });
 
-  it('resolves route for default load without query params', () => {
+  it('opens the Sanctuary Arcade Hub on default bare page load and supports ?hub=false opt-out', () => {
     const route = resolveRoute('');
     expect(route.game).toBe('chess');
     expect(route.sessionCode.isNone()).toBe(true);
     expect(route.isDirectJoin).toBe(false);
-    expect(route.showHub).toBe(false);
+    expect(route.showHub).toBe(true);
+
+    const optOut = resolveRoute('?hub=false');
+    expect(optOut.showHub).toBe(false);
+    expect(resolveRoute('?hub=0').showHub).toBe(false);
   });
 
   it('resolves route when hub front screen is requested explicitly', () => {
@@ -110,8 +120,21 @@ describe('Sanctuary Arcade Session Router & URL Deep-Linking', () => {
     expect(bjkUrl).toBe('https://web-chess.netlify.app/?game=blackjack&session=BJK-1122');
   });
 
-  it('contains complete metadata for all Sanctuary Arcade games in ARCADE_GAMES', () => {
-    const expectedGames = ['chess', 'blackjack', 'avalon', 'uno', 'phase10', 'poker', 'skipbo', 'set'] as const;
+  it('contains complete metadata for all 12 Sanctuary Arcade games in ARCADE_GAMES and normalizes inline join codes', () => {
+    const expectedGames = [
+      'bardice',
+      'chess',
+      'blackjack',
+      'avalon',
+      'uno',
+      'phase10',
+      'poker',
+      'skipbo',
+      'set',
+      'solitaire',
+      'mahjong',
+      'checkers'
+    ] as const;
     for (const g of expectedGames) {
       const meta = ARCADE_GAMES[g];
       expect(meta).toBeDefined();
@@ -120,7 +143,29 @@ describe('Sanctuary Arcade Session Router & URL Deep-Linking', () => {
       expect(meta.codePrefix.length).toBeGreaterThan(0);
       expect(meta.minPlayers).toBeGreaterThanOrEqual(1);
       expect(meta.maxPlayers).toBeGreaterThanOrEqual(meta.minPlayers);
-      expect(meta.phaseNumber).toBeGreaterThanOrEqual(1);
+      expect(meta.phaseNumber).toBeGreaterThanOrEqual(0);
     }
+
+    // Inline code normalization: bare 4-char suffix, prefixed code, full URL, and invalid input
+    expect(normalizeGameJoinCodeInput('7k2m', GameCodePrefixEnum.BarDice).getOrThrow()).toBe('BAR-7K2M');
+    expect(normalizeGameJoinCodeInput('BAR-9X1Q', GameCodePrefixEnum.BarDice).getOrThrow()).toBe('BAR-9X1Q');
+    expect(normalizeGameJoinCodeInput('4p9x', GameCodePrefixEnum.Checkers).getOrThrow()).toBe('CHK-4P9X');
+    expect(
+      normalizeGameJoinCodeInput(
+        'https://web-chess-app.netlify.app/?game=checkers&session=chk-ab12',
+        GameCodePrefixEnum.Checkers
+      ).getOrThrow()
+    ).toBe('CHK-AB12');
+    expect(normalizeGameJoinCodeInput('', GameCodePrefixEnum.BarDice).isNone()).toBe(true);
+    expect(normalizeGameJoinCodeInput('!@#$%', GameCodePrefixEnum.BarDice).isNone()).toBe(true);
+    expect(normalizeGameJoinCodeInput('BAD-', GameCodePrefixEnum.BarDice).isNone()).toBe(true);
+    // Whitespace-only session value survives extractSessionCodeOrUrl's truthiness check but
+    // normalizes to an empty code, which must still resolve to none().
+    expect(
+      normalizeGameJoinCodeInput(
+        'https://web-chess-app.netlify.app/?session=%20%20',
+        GameCodePrefixEnum.BarDice
+      ).isNone()
+    ).toBe(true);
   });
 });

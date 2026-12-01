@@ -884,6 +884,98 @@ CREATE INDEX IF NOT EXISTS idx_hist_snap_mahj_code ON tbl_archived_mahj_snapshot
 CREATE INDEX IF NOT EXISTS idx_hist_snap_mahj_created ON tbl_archived_mahj_snapshots_history (created_at);
 
 -- ============================================================================
+-- 8D. SANCTUARY CHECKERS TABLES (8x8 WCDF AMERICAN CHECKERS / DRAUGHTS)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS tbl_chk_sessions (
+    id TEXT PRIMARY KEY,
+    session_code TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'playing',
+    turn_color TEXT NOT NULL DEFAULT 'r' CHECK (turn_color IN ('r', 'b')),
+    ply_count INTEGER NOT NULL DEFAULT 0,
+    winner_name TEXT,
+    do_not_delete INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_chk_session_code ON tbl_chk_sessions (session_code);
+CREATE INDEX IF NOT EXISTS idx_chk_status ON tbl_chk_sessions (status);
+CREATE INDEX IF NOT EXISTS idx_chk_do_not_delete ON tbl_chk_sessions (do_not_delete);
+CREATE INDEX IF NOT EXISTS idx_chk_updated_at ON tbl_chk_sessions (updated_at);
+
+CREATE TABLE IF NOT EXISTS tbl_chk_seats (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    seat_number INTEGER NOT NULL,
+    player_id TEXT NOT NULL,
+    player_name TEXT NOT NULL,
+    piece_color TEXT NOT NULL DEFAULT 'r' CHECK (piece_color IN ('r', 'b')),
+    is_bot INTEGER NOT NULL DEFAULT 0,
+    captured_count INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES tbl_chk_sessions (id) ON DELETE CASCADE,
+    UNIQUE (session_id, seat_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_chk_seats_session ON tbl_chk_seats (session_id);
+
+CREATE TABLE IF NOT EXISTS tbl_chk_moves (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    move_seq INTEGER NOT NULL,
+    player_id TEXT NOT NULL,
+    from_sq INTEGER NOT NULL,
+    to_sq INTEGER NOT NULL,
+    notation TEXT NOT NULL,
+    is_capture INTEGER NOT NULL DEFAULT 0,
+    crowned_king INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES tbl_chk_sessions (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_chk_moves_session ON tbl_chk_moves (session_id);
+
+CREATE TABLE IF NOT EXISTS tbl_chk_events (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    event_seq INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES tbl_chk_sessions (id) ON DELETE CASCADE,
+    UNIQUE (session_id, event_seq)
+);
+
+CREATE INDEX IF NOT EXISTS idx_chk_events_session ON tbl_chk_events (session_id);
+
+CREATE TABLE IF NOT EXISTS tbl_archived_chk_snapshots (
+    id TEXT PRIMARY KEY,
+    txt_session_code TEXT NOT NULL UNIQUE,
+    txt_winner_name TEXT,
+    int_total_plies INTEGER NOT NULL DEFAULT 0,
+    bln_do_not_delete INTEGER NOT NULL DEFAULT 0,
+    json_snapshot_payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_snap_chk_code ON tbl_archived_chk_snapshots (txt_session_code);
+CREATE INDEX IF NOT EXISTS idx_snap_chk_created ON tbl_archived_chk_snapshots (created_at);
+
+CREATE TABLE IF NOT EXISTS tbl_archived_chk_snapshots_history (
+    id TEXT PRIMARY KEY,
+    txt_session_code TEXT NOT NULL,
+    txt_winner_name TEXT,
+    int_total_plies INTEGER NOT NULL DEFAULT 0,
+    bln_do_not_delete INTEGER NOT NULL DEFAULT 0,
+    json_snapshot_payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_hist_snap_chk_code ON tbl_archived_chk_snapshots_history (txt_session_code);
+CREATE INDEX IF NOT EXISTS idx_hist_snap_chk_created ON tbl_archived_chk_snapshots_history (created_at);
+
+-- ============================================================================
 -- 9. COMPOSITE CLEANUP & ARCHIVAL INDEXES FOR ALL LIVE ARCADE GAMES
 -- Optimizes semi-daily 3+ day stale session queries: (do_not_delete, updated_at, status)
 -- ============================================================================
@@ -897,3 +989,4 @@ CREATE INDEX IF NOT EXISTS idx_set_cleanup_composite ON tbl_set_sessions (do_not
 CREATE INDEX IF NOT EXISTS idx_sol_cleanup_composite ON tbl_sol_sessions (do_not_delete, updated_at, status);
 CREATE INDEX IF NOT EXISTS idx_bar_cleanup_composite ON tbl_bar_sessions (do_not_delete, updated_at, status);
 CREATE INDEX IF NOT EXISTS idx_mahj_cleanup_composite ON tbl_mahj_sessions (do_not_delete, updated_at, status);
+CREATE INDEX IF NOT EXISTS idx_chk_cleanup_composite ON tbl_chk_sessions (do_not_delete, updated_at, status);

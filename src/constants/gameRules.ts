@@ -183,5 +183,22 @@ export const ARCADE_GAME_RULES: Readonly<Record<string, GameRuleInfo>> = Object.
     ],
     officialUrl: 'https://en.wikipedia.org/wiki/Mahjong',
     urlLabel: 'Official Mahjong Rules & Scoring Guide (Wikipedia)'
+  },
+  checkers: {
+    id: 'checkers',
+    title: 'Sanctuary Checkers',
+    realLifeName: 'American Checkers / English Draughts (WCDF)',
+    objective: 'Capture all opposing pieces or leave your opponent with no legal moves on the 32 dark squares.',
+    summary: 'Tournament-grade 8×8 WCDF Checkers with forced jumps, multi-jump chains, King coronations, Alpha-Beta AI, and real-time live duels.',
+    keyRules: [
+      'Played on the 32 dark squares of an 8×8 board with 12 Crimson and 12 Obsidian pieces; Crimson moves first.',
+      'Uncrowned Men move diagonally forward 1 dark square; Crowned Kings move and jump diagonally both forward and backward.',
+      'Mandatory Capture (Forced Jump): If any jump capture is available on your turn, you MUST jump rather than make a quiet move.',
+      'Multi-Jump Chains: If the same piece can make another jump immediately from its landing square, it must continue jumping in the same turn.',
+      'King\'s Row Coronation: Reaching the farthest rank crowns a Man into a King immediately and ends that turn (newly crowned Kings jump backward starting next turn).',
+      'Winning & Draws: Capture every enemy piece or block all legal moves to win; 40 moves (80 plies) without a capture or Man advance, or 3-fold repetition, draws the match.'
+    ],
+    officialUrl: 'https://en.wikipedia.org/wiki/English_draughts',
+    urlLabel: 'Official English Draughts / American Checkers Rules (Wikipedia)'
   }
 });

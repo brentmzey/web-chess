@@ -234,4 +234,58 @@ export class CathedralSoundEngine {
       osc.stop(now + 1.9);
     });
   }
+
+  /**
+   * Procedural leather dice cup rattle (5 ivory-on-leather clacks) followed by a deep mahogany bar slam.
+   */
+  public playDiceCupShake(): void {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const rattleOffsets = [0.02, 0.08, 0.14, 0.2, 0.26];
+
+    for (let i = 0; i < rattleOffsets.length; i++) {
+      const startAt = now + rattleOffsets[i]!;
+      const clack = this.ctx.createOscillator();
+      const clackFilter = this.ctx.createBiquadFilter();
+      const clackGain = this.ctx.createGain();
+
+      clack.type = 'triangle';
+      clack.frequency.setValueAtTime(640 + (i % 3) * 145, startAt);
+      clack.frequency.exponentialRampToValueAtTime(210, startAt + 0.042);
+
+      clackFilter.type = 'bandpass';
+      clackFilter.frequency.value = 920;
+      clackFilter.Q.value = 2.4;
+
+      clackGain.gain.setValueAtTime(0.13, startAt);
+      clackGain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.045);
+
+      clack.connect(clackFilter);
+      clackFilter.connect(clackGain);
+      clackGain.connect(this.ctx.destination);
+      this.bindDisconnectOnEnded(clack, [clack, clackFilter, clackGain]);
+      clack.start(startAt);
+      clack.stop(startAt + 0.05);
+    }
+
+    // Heavy leather-cup slam onto the mahogany tavern rail at +0.33s
+    const slamAt = now + 0.33;
+    const slamOsc = this.ctx.createOscillator();
+    const slamGain = this.ctx.createGain();
+    slamOsc.type = 'sine';
+    slamOsc.frequency.setValueAtTime(132, slamAt);
+    slamOsc.frequency.exponentialRampToValueAtTime(38, slamAt + 0.16);
+
+    slamGain.gain.setValueAtTime(0.32, slamAt);
+    slamGain.gain.exponentialRampToValueAtTime(0.001, slamAt + 0.18);
+
+    slamOsc.connect(slamGain);
+    slamGain.connect(this.ctx.destination);
+    this.bindDisconnectOnEnded(slamOsc, [slamOsc, slamGain]);
+    slamOsc.start(slamAt);
+    slamOsc.stop(slamAt + 0.19);
+  }
 }
