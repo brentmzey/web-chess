@@ -620,6 +620,7 @@ describe('UIController Functional State, Difficulty Badges, Undo Lock, Storage A
 
   it('renders competitive chess clocks across urgency states and timeout/resignation game-over modals', () => {
     domElements['timer-mode-badge'] = new MockElement();
+    domElements['btn-top-set-clock'] = new MockElement();
     domElements['chess-clock-hud'] = new MockElement();
     domElements['clock-white-card'] = new MockElement();
     domElements['clock-black-card'] = new MockElement();
@@ -648,6 +649,7 @@ describe('UIController Functional State, Difficulty Badges, Undo Lock, Storage A
     );
     expect(domElements['chess-clock-hud'].classList.contains('hidden')).toBe(true);
     expect(domElements['timer-mode-badge'].classList.contains('hidden')).toBe(true);
+    expect(domElements['btn-top-set-clock'].classList.contains('hidden')).toBe(false);
 
     // 2. Active White calm + Black warning, then Black critical + White flagged
     ui.updateChessClock(
@@ -666,6 +668,7 @@ describe('UIController Functional State, Difficulty Badges, Undo Lock, Storage A
       '3+2 BLITZ'
     );
     expect(domElements['chess-clock-hud'].classList.contains('hidden')).toBe(false);
+    expect(domElements['btn-top-set-clock'].classList.contains('hidden')).toBe(true);
     expect(domElements['clock-preset-badge'].textContent).toBe('3+2 BLITZ');
     expect(domElements['clock-white-time'].textContent).toBe('02:00');
     expect(domElements['clock-black-time'].textContent).toBe('00:22');

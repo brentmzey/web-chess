@@ -824,6 +824,69 @@ export function hasSufficientMatingMaterial(chess: Readonly<Chess>,
 }
 
 /**
+ * Cycles sequentially through `CHESS_TIMER_PRESETS` (`none` → `1+0` → `2+1` → ... → `30+0` → `none`).
+ */
+export function cycleChessTimerRule(currentRule: ChessTimerRuleEnum | string): ChessTimerRuleEnum {
+  const normalized = normalizeChessTimerRule(currentRule);
+  const currentIdx = CHESS_TIMER_PRESETS.findIndex(p => p.rule === normalized);
+  const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % CHESS_TIMER_PRESETS.length;
+  return fromNullable(CHESS_TIMER_PRESETS[nextIdx]?.rule).getOrElse(ChessTimerRuleEnum.None);
+}
+
+/**
+ * Creates or activates a solo/AI/pass-and-play `ChessClockSnapshot` for the current board state:
+ * - At `plyCount <= 0` (before Move 1) or when `isGameConcluded` is true, returns an armed clock
+ *   waiting for White's Move 1 (`runningColor: None`).
+ * - At `plyCount > 0` (mid-game), immediately starts `activeTurn`'s clock anchored at `nowMs` so
+ *   players can enable or switch time controls against Minimax, Micro-Neural AI, Gemini Nano, or
+ *   Pass & Play without losing their active game.
+ */
+export function activateClockOnBoard(rule: ChessTimerRuleEnum | string,
+                                     activeTurn: PieceColor,
+                                     plyCount: number,
+                                     isGameConcluded: boolean = false,
+                                     nowMs: number = currentEpochMs()): ChessClockSnapshot {
+  const base = createChessClock(rule);
+  if (!base.enabled || plyCount <= 0 || isGameConcluded) {
+    return base;
+  }
+  return Object.freeze({
+    ...base,
+    runningColor: some<PieceColor>(activeTurn),
+    turnStartedAtMs: nowMs
+  });
+}
+
+/**
+ * Holds elapsed-time deduction (`turnStartedAtMs = 0`) while a 3D piece slide or shatter animation
+ * is running so neither human nor AI loses clock time while board input is locked (`isAnimating`).
+ */
+export function holdClockDuringAnimation(clock: Readonly<ChessClockSnapshot>): ChessClockSnapshot {
+  if (!clock.enabled || clock.runningColor.isNone() || clock.flaggedColor.isSome()) {
+    return clock;
+  }
+  return Object.freeze({
+    ...clock,
+    turnStartedAtMs: 0
+  });
+}
+
+/**
+ * Re-anchors `turnStartedAtMs` to `nowMs` as soon as a 3D move animation completes so the next
+ * mover's clock begins counting down from the exact instant the board unlocks or AI search begins.
+ */
+export function releaseClockAfterAnimation(clock: Readonly<ChessClockSnapshot>,
+                                           nowMs: number = currentEpochMs()): ChessClockSnapshot {
+  if (!clock.enabled || clock.runningColor.isNone() || clock.flaggedColor.isSome()) {
+    return clock;
+  }
+  return Object.freeze({
+    ...clock,
+    turnStartedAtMs: nowMs
+  });
+}
+
+/**
  * Evaluates the authoritative game outcome when `flaggedColor` runs out of time.
  * Awards the victory to the opponent unless the opponent lacks mating material per FIDE Article 6.9,
  * in which case the game is drawn (`timeout_insufficient_material`).

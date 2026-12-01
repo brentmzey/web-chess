@@ -524,15 +524,42 @@ canvas:active {
   outline-offset: 2px;
 }
 
-.mahjong-scroll-region {
+.mahjong-scroll-region,
+.pregame-scroll-region {
   overflow-y: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
+  min-block-size: 0;
+}
+
+.md3-chip[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.timer-select-btn {
+  min-inline-size: 2.5rem;
+  min-block-size: 2.5rem;
+}
+
+.timer-select-btn[aria-pressed="true"] {
+  border-color: rgba(251, 191, 36, 0.8);
+  background-color: rgba(251, 191, 36, 0.16);
+}
+
+.timer-select-btn:focus-visible,
+#btn-timer:focus-visible,
+#btn-top-set-clock:focus-visible,
+#timer-mode-badge:focus-visible {
+  outline: 3px solid #fbbf24;
+  outline-offset: 2px;
 }
 
 @media (pointer: coarse) {
   .mahjong-tile-ui,
-  .mahjong-mode-tab {
+  .mahjong-mode-tab,
+  .timer-select-btn,
+  #btn-timer {
     min-inline-size: 44px;
     min-block-size: 44px;
   }

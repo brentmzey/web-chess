@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with `RC#` Release Candidates (`X.Y.Z-rc.N`).
 Every general feature change or application behavior update is consolidated under the active `RC#` entry until `main` is pushed to remote, which triggers a production **Build & Release**.
 
+## [1.5.0-rc.18] - 2026-11-30
+### Changed
+- **First-Class Timed Chess Controls Across All AI, Neural Net, Gemini Nano & Pass-and-Play Modes (`src/engine/chessClock.ts`, `src/ui/uiController.ts`, `src/main.ts`, `index.html`)**:
+  - Added a dedicated `#btn-timer` (`Time Control`) chip directly in the Bottom Control Bar (cycling all 10 `CHESS_TIMER_PRESETS` via `cycleChessTimerRule` and activating dual clocks immediately on the board via `activateClockOnBoard`, even mid-game) and a `#btn-top-set-clock` pill in the Top HUD whenever `timerRule === 'none'`.
+  - Promoted `3. Time Control (Chess Clock)` above `3D Sanctuary & Board Theme` inside Game Settings (`#pregame-modal`) with a pinned header/footer and `.pregame-scroll-region` (`scrollbar-gutter: stable`, `overscroll-behavior: contain`), and applied `pendingTimerRule` on `Resume Active Game` instead of discarding it on in-progress solo/AI boards.
+  - Scoped Bottom Bar `#btn-mode` cycling to local/AI engines (`Minimax` → `Micro-Neural AI` → `Gemini Nano` → `Pass & Play`) so active clocks stay intact when switching bots, and fixed Arcade Hub `[data-game-ai="chess"]` to cleanly exit any prior `Live` session so AI modes and all 10 timer presets are never locked.
+  - Added `holdClockDuringAnimation` and `releaseClockAfterAnimation` in `src/engine/chessClock.ts` plus adaptive `<5s` bot time-trouble pacing so neither human nor AI loses clock milliseconds while 3D stone slide / shatter animations lock board input.
+
 ## [1.5.0-rc.17] - 2026-11-30
 ### Added
 - **Dual-Mode Sanctuary Mahjong — `#11` in the Sanctuary Arcade Hub (`MAHJ-`, 2–4 Wind Seats + 144-Tile Shanghai Solitaire)**:

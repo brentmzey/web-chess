@@ -139,6 +139,7 @@ export interface UIControllerElements {
   readonly gameModeBadge: Option<HTMLElement>;
   readonly difficultyBadge: Option<HTMLElement>;
   readonly timerModeBadge: Option<HTMLElement>;
+  readonly btnTopSetClock: Option<HTMLElement>;
   readonly chessClockHud: Option<HTMLElement>;
   readonly clockWhiteCard: Option<HTMLElement>;
   readonly clockBlackCard: Option<HTMLElement>;
@@ -277,6 +278,7 @@ export function buildUIControllerElements(overrides?: Readonly<Partial<UIControl
     gameModeBadge: domById('game-mode-badge'),
     difficultyBadge: domById('difficulty-badge'),
     timerModeBadge: domById('timer-mode-badge'),
+    btnTopSetClock: domById('btn-top-set-clock'),
     chessClockHud: domById('chess-clock-hud'),
     clockWhiteCard: domById('clock-white-card'),
     clockBlackCard: domById('clock-black-card'),
@@ -617,6 +619,10 @@ export class UIController {
       if (sample.enabled) {
         badge.textContent = presetBadge;
       }
+    });
+
+    this.el.btnTopSetClock.map(btn => {
+      btn.classList.toggle('hidden', sample.enabled);
     });
 
     this.el.chessClockHud.map(hud => {

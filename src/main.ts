@@ -15,15 +15,19 @@ import {
 } from './constants/board';
 import { computeMinimaxMove } from './engine/ai';
 import {
+  activateClockOnBoard,
   applyMoveToClock,
   claimClockTimeout,
   createChessClock,
+  cycleChessTimerRule,
   deserializeChessClock,
   evaluateTimeoutResult,
   freezeChessClock,
   getChessTimerPreset,
+  holdClockDuringAnimation,
   hydrateClockFromRemoteSession,
   normalizeChessTimerRule,
+  releaseClockAfterAnimation,
   sampleChessClock,
   serializeChessClock,
   undoClockTurn,
@@ -501,6 +505,23 @@ function main(): void {
       });
     });
 
+    const activeBoardTimerPreset = getChessTimerPreset(currentTimerRule);
+    const isBoardClockTimed = currentTimerRule !== ChessTimerRuleEnum.None;
+    domById('timer-chip-icon').map(iconEl => {
+      iconEl.textContent = isBoardClockTimed ? activeBoardTimerPreset.icon : 'timer';
+    });
+    domById('timer-chip-label').map(lblEl => {
+      lblEl.textContent = isBoardClockTimed ? activeBoardTimerPreset.label : 'Untimed';
+    });
+    domById('btn-timer').map(btn => {
+      btn.classList.toggle('active-chip', isBoardClockTimed);
+      const isLiveLocked = currentMode === GameModeEnum.Live;
+      btn.setAttribute('aria-disabled', String(isLiveLocked));
+      btn.title = isLiveLocked
+        ? `Live Match Clock: ${activeBoardTimerPreset.label} (Locked to hosted session)`
+        : `Chess Clock: ${activeBoardTimerPreset.label} (Click to cycle across AI, Neural Net, Gemini Nano & Pass & Play)`;
+    });
+
     // Pre-Game Modal Device Tier Notice
     fromNullable(document.getElementById('pregame-device-icon')).map(el => {
       el.textContent = match(deviceProfile.tier, {
@@ -631,6 +652,7 @@ function main(): void {
     document.querySelectorAll('.timer-select-btn').forEach(btn => {
       const btnRule = normalizeChessTimerRule(btn.getAttribute('data-timer-select'));
       const isSelected = btnRule === activeTimerRuleForSettings;
+      btn.setAttribute('aria-pressed', String(isSelected));
       matchBool(isLiveActive, {
         true: () => {
           btn.classList.toggle('border-sky-400/80', isSelected);
@@ -638,11 +660,11 @@ function main(): void {
           btn.classList.toggle('border-white/10', !isSelected);
           btn.classList.toggle('opacity-40', !isSelected);
           btn.classList.toggle('cursor-not-allowed', !isSelected);
-          (btn as HTMLButtonElement).disabled = !isSelected;
+          btn.setAttribute('aria-disabled', String(!isSelected));
         },
         false: () => {
           btn.classList.remove('opacity-40', 'cursor-not-allowed', 'border-sky-400/80', 'bg-sky-400/20');
-          (btn as HTMLButtonElement).disabled = false;
+          btn.setAttribute('aria-disabled', 'false');
           btn.classList.toggle('border-amber-400/70', isSelected);
           btn.classList.toggle('bg-amber-400/15', isSelected);
           btn.classList.toggle('border-white/10', !isSelected);
@@ -1050,6 +1072,7 @@ function main(): void {
       chess.turn() === PieceColorEnum.Black &&
       !isAnimating
     ) {
+      const botPaceDelayMs = chessClock.enabled && chessClock.blackTimeMs < 5_000 ? 120 : 480;
       setTimeout(async () => {
         if (isMatchConcluded()) return;
         const aiMove = await match(currentMode as GameModeEnum, {
@@ -1097,7 +1120,7 @@ function main(): void {
             }
             chessClock = chess.game_over()
               ? freezeChessClock(transition.clock, currentEpochMs())
-              : transition.clock;
+              : holdClockDuringAnimation(transition.clock);
             return executed;
           })
           .filter(executed => executed !== null)
@@ -1114,11 +1137,13 @@ function main(): void {
                 syncChessClockTicker();
                 triggerGameOverUI();
               } else {
+                chessClock = releaseClockAfterAnimation(chessClock, currentEpochMs());
                 syncAllControlsUI();
+                void persistCurrentSession();
               }
             });
           });
-      }, 480);
+      }, botPaceDelayMs);
     }
   }
 
@@ -1147,7 +1172,10 @@ function main(): void {
         handleLocalClockFlag(transition.clock);
         return;
       }
-      chessClock = transition.clock;
+      chessClock =
+        currentMode !== GameModeEnum.Live && !chess.game_over()
+          ? holdClockDuringAnimation(transition.clock)
+          : transition.clock;
       timeSpentMs = transition.timeSpentMs;
     }
 
@@ -1174,6 +1202,10 @@ function main(): void {
     }
 
     animateChessMove(executed, () => {
+      if (!isRemote && currentMode !== GameModeEnum.Live && !chess.game_over()) {
+        chessClock = releaseClockAfterAnimation(chessClock, currentEpochMs());
+        syncChessClockTicker();
+      }
       if (chess.in_check()) soundFX.playCathedralOrganAndBell();
       triggerTurnOrAI();
     });
@@ -1479,7 +1511,22 @@ function main(): void {
   }
 
   // Bottom Bar & HUD Clock Event Listeners
-  const openGameSettingsModal = (fromReset: boolean): void => {
+  const applySoloTimerRule = (nextRule: ChessTimerRuleEnum): void => {
+    currentTimerRule = nextRule;
+    pendingTimerRule = nextRule;
+    customGameOverOutcome = none();
+    const plyCount = Math.max(chess.history().length, plyFromFen(chess.fen()));
+    chessClock = activateClockOnBoard(
+      currentTimerRule,
+      chess.turn() as PieceColor,
+      plyCount,
+      chess.game_over(),
+      currentEpochMs()
+    );
+  };
+
+  const openGameSettingsModal = (fromReset: boolean,
+                                 scrollToTimer: boolean = false): void => {
     modalOpenedFromReset = fromReset;
     pendingAllowUndo = allowUndo;
     pendingTimerRule = currentTimerRule;
@@ -1491,6 +1538,11 @@ function main(): void {
     };
     syncAllControlsUI();
     ui.showPreGameModal();
+    if (scrollToTimer) {
+      domById('pregame-timer-section').map(sec => {
+        sec.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
   };
 
   fromNullable(document.getElementById('btn-setup')).map(btn =>
@@ -1498,7 +1550,39 @@ function main(): void {
   );
 
   fromNullable(document.getElementById('btn-clock-preset')).map(btn =>
-    btn.addEventListener('click', () => openGameSettingsModal(false))
+    btn.addEventListener('click', () => openGameSettingsModal(false, true))
+  );
+
+  domById('timer-mode-badge').map(btn =>
+    btn.addEventListener('click', () => openGameSettingsModal(false, true))
+  );
+
+  domById('btn-top-set-clock').map(btn =>
+    btn.addEventListener('click', () => openGameSettingsModal(false, true))
+  );
+
+  domById('btn-timer').map(btn =>
+    btn.addEventListener('click', () => {
+      if (currentMode === GameModeEnum.Live || btn.getAttribute('aria-disabled') === 'true') {
+        ui.showTemporaryBanner(
+          'Live Match active: Time Control is locked to the hosted session configuration.',
+          2800
+        );
+        return;
+      }
+      const nextRule = cycleChessTimerRule(currentTimerRule);
+      applySoloTimerRule(nextRule);
+      const preset = getChessTimerPreset(nextRule);
+      soundFX.playSelect();
+      syncAllControlsUI();
+      void persistCurrentSession();
+      ui.showTemporaryBanner(
+        nextRule === ChessTimerRuleEnum.None
+          ? 'Chess Clock: Unlimited (Untimed)'
+          : `Chess Clock Active: ${preset.label} (${getGameModeConfig(currentMode).badge})`,
+        2200
+      );
+    })
   );
 
   fromNullable(document.getElementById('close-pregame-btn')).map(btn =>
@@ -1513,10 +1597,9 @@ function main(): void {
       modalOpenedFromReset = false;
       if (chess.history().length === 0 && plyFromFen(chess.fen()) === 0) {
         allowUndo = pendingAllowUndo;
-        if (currentMode !== GameModeEnum.Live && currentTimerRule !== pendingTimerRule) {
-          currentTimerRule = pendingTimerRule;
-          chessClock = createChessClock(currentTimerRule);
-        }
+      }
+      if (currentMode !== GameModeEnum.Live && currentTimerRule !== pendingTimerRule) {
+        applySoloTimerRule(pendingTimerRule);
       }
       settingsSnapshotOnOpen = {
         mode: currentMode,
@@ -1649,7 +1732,7 @@ function main(): void {
   // Pre-Game Modal Competitive Chess Timer Preset Buttons
   document.querySelectorAll('.timer-select-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (currentMode === GameModeEnum.Live) {
+      if (currentMode === GameModeEnum.Live || btn.getAttribute('aria-disabled') === 'true') {
         ui.showTemporaryBanner(
           'Live Match active: Time Control is locked to the hosted session configuration.',
           2800
@@ -1829,7 +1912,9 @@ function main(): void {
         return;
       }
       const availableModes = GAME_MODES.filter(
-        m => !(deviceProfile.tier === DeviceTierEnum.MobileLite && m.desktopOnly)
+        m =>
+          m.id !== GameModeEnum.Live &&
+          !(deviceProfile.tier === DeviceTierEnum.MobileLite && m.desktopOnly)
       );
       const currentIndex = availableModes.findIndex(m => m.id === currentMode);
       const nextConfig = fromNullable(
@@ -8078,8 +8163,22 @@ function main(): void {
       } else if (targetGame === 'chess') {
         forgetArcadeResume();
         ui.hideArcadeHub();
-        modalOpenedFromReset = false;
-        ui.showPreGameModal();
+        if (currentMode === GameModeEnum.Live || activeRealtimeClient) {
+          if (activeRealtimeClient) {
+            activeRealtimeClient.disconnect();
+            activeRealtimeClient = null;
+          }
+          chessStore.setState({ liveSession: undefined });
+          currentMode = GameModeEnum.Minimax;
+          chess.reset();
+          customGameOverOutcome = none();
+          chessClock = createChessClock(currentTimerRule);
+          syncBoardPiecesWithChessState();
+          updateHighlights();
+        } else if (currentMode === GameModeEnum.PassAndPlay) {
+          currentMode = GameModeEnum.Minimax;
+        }
+        openGameSettingsModal(false);
       } else if (targetGame === 'blackjack') {
         ui.hideArcadeHub();
         setBlackjackMode(false);

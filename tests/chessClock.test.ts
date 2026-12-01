@@ -2,25 +2,31 @@ import { describe, expect, it } from 'bun:test';
 import { Chess } from 'chess.js';
 import {
   CHESS_TIMER_PRESETS,
+  activateClockOnBoard,
   applyMoveToClock,
   claimClockTimeout,
   classifyClockUrgency,
   createChessClock,
+  cycleChessTimerRule,
   deserializeChessClock,
   evaluateTimeoutResult,
   formatChessClockMs,
   freezeChessClock,
   getChessTimerPreset,
   hasSufficientMatingMaterial,
+  holdClockDuringAnimation,
   hydrateClockFromRemoteSession,
   normalizeChessGameMode,
   normalizeChessTimerRule,
   opponentPieceColor,
+  releaseClockAfterAnimation,
   resolveTimerRuleFromSeconds,
   sampleChessClock,
   serializeChessClock,
   undoClockTurn
 } from '../src/engine/chessClock';
+import { computeMinimaxMove } from '../src/engine/ai';
+import { computeMicroNeuralAIMove } from '../src/engine/neuralAI';
 import {
   CHESS_TIMER_RULES,
   ChessClockUrgencyEnum,
@@ -417,5 +423,84 @@ describe('ChessClock Engine & Canonical Mode/Timer Alignment', () => {
 
     const overNullWinner = parseChessGameOverPayload({ status: 'completed', winner: null });
     expect(overNullWinner.getOrThrow().winner).toBe('');
+  });
+
+  it('cycles presets, activates clocks mid-game, and holds/releases clocks during AI & Neural turns', () => {
+    // 1. Full 10-step cycle through CHESS_TIMER_PRESETS back to None
+    let rule: ChessTimerRuleEnum = ChessTimerRuleEnum.None;
+    const visited: ChessTimerRuleEnum[] = [];
+    for (let i = 0; i < CHESS_TIMER_PRESETS.length; i++) {
+      rule = cycleChessTimerRule(rule);
+      visited.push(rule);
+    }
+    expect(visited[0]).toBe(ChessTimerRuleEnum.Bullet1m);
+    expect(visited[visited.length - 1]).toBe(ChessTimerRuleEnum.None);
+    expect(cycleChessTimerRule('invalid-preset')).toBe(ChessTimerRuleEnum.Bullet1m);
+
+    // 2. activateClockOnBoard at ply 0 vs mid-game vs concluded vs untimed
+    const untimedMid = activateClockOnBoard(ChessTimerRuleEnum.None, PieceColorEnum.White, 4, false, 10_000);
+    expect(untimedMid.enabled).toBe(false);
+
+    const preMoveClock = activateClockOnBoard(ChessTimerRuleEnum.Blitz3m2s, PieceColorEnum.White, 0, false, 10_000);
+    expect(preMoveClock.enabled).toBe(true);
+    expect(preMoveClock.runningColor.isNone()).toBe(true);
+
+    const concludedClock = activateClockOnBoard(ChessTimerRuleEnum.Blitz3m2s, PieceColorEnum.Black, 8, true, 10_000);
+    expect(concludedClock.runningColor.isNone()).toBe(true);
+
+    const midGameClock = activateClockOnBoard(ChessTimerRuleEnum.Blitz3m2s, PieceColorEnum.Black, 3, false, 10_000);
+    expect(midGameClock.runningColor.getOrElse(PieceColorEnum.White)).toBe(PieceColorEnum.Black);
+    expect(midGameClock.turnStartedAtMs).toBe(10_000);
+
+    // 3. holdClockDuringAnimation & releaseClockAfterAnimation guards + active AI turn simulation
+    expect(holdClockDuringAnimation(untimedMid)).toBe(untimedMid);
+    expect(releaseClockAfterAnimation(untimedMid, 12_000)).toBe(untimedMid);
+    expect(holdClockDuringAnimation(preMoveClock)).toBe(preMoveClock);
+    expect(releaseClockAfterAnimation(preMoveClock, 12_000)).toBe(preMoveClock);
+
+    // Simulate White (Human) vs Minimax & Micro-Neural AI with 3D animation hold/release
+    const chess = new Chess();
+    let clock = createChessClock(ChessTimerRuleEnum.Blitz3m2s);
+
+    // White Move 1 at t=1000ms -> stone slides until t=1520ms (0ms lost during animation!)
+    chess.move('e4');
+    const w1 = applyMoveToClock(clock, PieceColorEnum.White, false, 1_000);
+    clock = holdClockDuringAnimation(w1.clock);
+    expect(clock.turnStartedAtMs).toBe(0);
+    expect(sampleChessClock(clock, 1_520).blackRemainingMs).toBe(180_000);
+    clock = releaseClockAfterAnimation(clock, 1_520);
+    expect(clock.turnStartedAtMs).toBe(1_520);
+
+    // Black (Minimax AI) thinks 500ms -> moves at t=2020ms, stone slides until t=2540ms
+    const minimaxReply = computeMinimaxMove(chess, OpponentDifficultyEnum.Balanced);
+    expect(minimaxReply).not.toBeNull();
+    const b1 = applyMoveToClock(clock, PieceColorEnum.Black, false, 2_020);
+    expect(b1.timeSpentMs).toBe(500);
+    chess.move(minimaxReply!);
+    clock = holdClockDuringAnimation(b1.clock);
+    // White's clock does NOT drain during Black's 520ms animation!
+    expect(sampleChessClock(clock, 2_540).whiteRemainingMs).toBe(180_000);
+    clock = releaseClockAfterAnimation(clock, 2_540);
+
+    // White Move 2 after 1,500ms thinking -> t=4040ms, animation ends t=4560ms
+    chess.move('Nf3');
+    const w2 = applyMoveToClock(clock, PieceColorEnum.White, false, 4_040);
+    expect(w2.timeSpentMs).toBe(1_500);
+    expect(w2.clock.whiteTimeMs).toBe(180_000 - 1_500 + 2_000);
+    clock = releaseClockAfterAnimation(holdClockDuringAnimation(w2.clock), 4_560);
+
+    // Black (Micro-Neural AI) thinks 400ms -> moves at t=4960ms
+    const neuralReply = computeMicroNeuralAIMove(chess, OpponentDifficultyEnum.Aggressive);
+    expect(neuralReply).not.toBeNull();
+    const b2 = applyMoveToClock(clock, PieceColorEnum.Black, false, 4_960);
+    expect(b2.timeSpentMs).toBe(400);
+    chess.move(neuralReply!);
+    clock = releaseClockAfterAnimation(holdClockDuringAnimation(b2.clock), 5_480);
+    expect(clock.runningColor.getOrElse(PieceColorEnum.Black)).toBe(PieceColorEnum.White);
+
+    // Flagged clock stays untouched by hold/release
+    const flagged = claimClockTimeout(clock, 500_000).getOrThrow();
+    expect(holdClockDuringAnimation(flagged)).toBe(flagged);
+    expect(releaseClockAfterAnimation(flagged, 501_000)).toBe(flagged);
   });
 });
