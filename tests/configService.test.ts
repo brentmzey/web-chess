@@ -17,12 +17,12 @@ describe('ConfigService & Hungarian Master Configuration Tables', () => {
     service = new ConfigService(db);
   });
 
-  it('seeds default configurations for all 10 arcade games (Wisconsin Bar Dice #1) and system controls', () => {
+  it('seeds default configurations for all 11 arcade games (Wisconsin Bar Dice #1, Mahjong #11) and system controls', () => {
     const seedResult = service.seedDefaultConfigurations();
     expect(seedResult.isSuccess()).toBe(true);
     const { gamesSeeded, controlsSeeded } = seedResult.getOrThrow();
 
-    expect(gamesSeeded).toBe(10);
+    expect(gamesSeeded).toBe(11);
     expect(controlsSeeded).toBeGreaterThanOrEqual(11);
 
     // Re-seeding without force should not re-insert
@@ -31,7 +31,7 @@ describe('ConfigService & Hungarian Master Configuration Tables', () => {
 
     // Re-seeding with force should re-insert
     const forceSeed = service.seedDefaultConfigurations(true);
-    expect(forceSeed.getOrThrow().gamesSeeded).toBe(10);
+    expect(forceSeed.getOrThrow().gamesSeeded).toBe(11);
   });
 
   it('retrieves and queries arcade games by key and active status with Wisconsin Bar Dice sorted first', () => {
@@ -50,12 +50,14 @@ describe('ConfigService & Hungarian Master Configuration Tables', () => {
     expect(nonExistent.isNone()).toBe(true);
 
     const allGames = service.getAllArcadeGames(false);
-    expect(allGames.length).toBe(10);
+    expect(allGames.length).toBe(11);
     expect(allGames[0]?.txt_game_key).toBe(ArcadeGameEnum.BarDice);
     expect(allGames[0]?.int_sort_order).toBe(1);
+    expect(allGames[10]?.txt_game_key).toBe(ArcadeGameEnum.Mahjong);
+    expect(allGames[10]?.int_sort_order).toBe(11);
 
     const activeGames = service.getAllArcadeGames(true);
-    expect(activeGames.length).toBe(10);
+    expect(activeGames.length).toBe(11);
   });
 
   it('upserts arcade game configuration, increments version, and logs audit trail', () => {

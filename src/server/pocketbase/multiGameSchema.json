@@ -722,6 +722,79 @@
       ]
     },
     {
+      "name": "tbl_mahj_sessions",
+      "type": "base",
+      "listRule": "",
+      "viewRule": "",
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "fields": [
+        { "name": "session_code", "type": "text", "required": true },
+        { "name": "mode", "type": "text", "required": false },
+        { "name": "status", "type": "text", "required": true },
+        { "name": "round_number", "type": "number", "required": false },
+        { "name": "wall_remaining", "type": "number", "required": false },
+        { "name": "winner_name", "type": "text", "required": false },
+        { "name": "do_not_delete", "type": "bool", "required": false },
+        { "name": "created", "type": "autodate", "onCreate": true, "onUpdate": false },
+        { "name": "updated", "type": "autodate", "onCreate": true, "onUpdate": true }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_mahj_session_code` ON `tbl_mahj_sessions` (`session_code`)",
+        "CREATE INDEX `idx_mahj_status` ON `tbl_mahj_sessions` (`status`)",
+        "CREATE INDEX `idx_mahj_do_not_delete` ON `tbl_mahj_sessions` (`do_not_delete`)",
+        "CREATE INDEX `idx_mahj_updated` ON `tbl_mahj_sessions` (`updated`)",
+        "CREATE INDEX `idx_mahj_cleanup_composite` ON `tbl_mahj_sessions` (`do_not_delete`, `updated`, `status`)"
+      ]
+    },
+    {
+      "name": "tbl_archived_mahj_snapshots",
+      "type": "base",
+      "listRule": "",
+      "viewRule": "",
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "fields": [
+        { "name": "txt_session_code", "type": "text", "required": true },
+        { "name": "txt_mode", "type": "text", "required": false },
+        { "name": "txt_winner_name", "type": "text", "required": false },
+        { "name": "int_total_fan", "type": "number", "required": false },
+        { "name": "bln_do_not_delete", "type": "bool", "required": false },
+        { "name": "json_snapshot_payload", "type": "json", "required": false },
+        { "name": "created", "type": "autodate", "onCreate": true, "onUpdate": false },
+        { "name": "updated", "type": "autodate", "onCreate": true, "onUpdate": true }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_snap_mahj_code` ON `tbl_archived_mahj_snapshots` (`txt_session_code`)",
+        "CREATE INDEX `idx_snap_mahj_created` ON `tbl_archived_mahj_snapshots` (`created`)"
+      ]
+    },
+    {
+      "name": "tbl_archived_mahj_snapshots_history",
+      "type": "base",
+      "listRule": "",
+      "viewRule": "",
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null,
+      "fields": [
+        { "name": "txt_session_code", "type": "text", "required": true },
+        { "name": "txt_mode", "type": "text", "required": false },
+        { "name": "txt_winner_name", "type": "text", "required": false },
+        { "name": "int_total_fan", "type": "number", "required": false },
+        { "name": "bln_do_not_delete", "type": "bool", "required": false },
+        { "name": "json_snapshot_payload", "type": "json", "required": false },
+        { "name": "created", "type": "autodate", "onCreate": true, "onUpdate": false },
+        { "name": "updated", "type": "autodate", "onCreate": true, "onUpdate": true }
+      ],
+      "indexes": [
+        "CREATE INDEX `idx_hist_snap_mahj_code` ON `tbl_archived_mahj_snapshots_history` (`txt_session_code`)",
+        "CREATE INDEX `idx_hist_snap_mahj_created` ON `tbl_archived_mahj_snapshots_history` (`created`)"
+      ]
+    },
+    {
       "name": "tbl_arcade_tables",
       "type": "base",
       "listRule": "",

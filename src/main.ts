@@ -146,6 +146,17 @@ import {
   animateRolledDiceElements,
   animateTavernBannerPop
 } from './games/bardice/barDiceAnimator';
+import { SanctuaryMahjongEngine } from './games/mahjong/mahjongEngine';
+import { ShanghaiSolitaireEngine } from './games/mahjong/mahjongSolitaireEngine';
+import {
+  isHiddenTilePlaceholder,
+  type MahjongTile
+} from './games/mahjong/mahjongTiles';
+import {
+  animateMahjongCalloutBanner,
+  animateMahjongRiverDiscard,
+  animateShanghaiTileTap
+} from './games/mahjong/mahjongAnimator';
 import { DEFAULT_CHAT_RATE_LIMIT_MS, LiveChatClient } from './realtime/liveChatClient';
 import { ArcadeRealtimeClient, POCKETHOST_URL, type ArcadeConnectionStatus, type PrivateSeatState } from './realtime/arcadeRealtimeClient';
 import { PocketBaseMultiplexer } from './realtime/pocketbaseMultiplexer';
@@ -172,6 +183,10 @@ import {
   BarDicePlayerStatusEnum,
   BarDiceStageEnum,
   CardSuitEnum,
+  MahjongClaimActionEnum,
+  MahjongModeEnum,
+  MahjongSolitaireStageEnum,
+  MahjongStageEnum,
   SystemControlKeyEnum,
   GameCodePrefixEnum,
   PokerVariantEnum,
@@ -2695,7 +2710,8 @@ function main(): void {
     uno: () => domById<HTMLSelectElement>('uno-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
     avalon: () => domById<HTMLSelectElement>('avalon-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
     set: () => domById<HTMLSelectElement>('set-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
-    solitaire: () => domById('solitaire-btn-new').map(btn => btn.click())
+    solitaire: () => domById('solitaire-btn-new').map(btn => btn.click()),
+    mahjong: () => domById<HTMLSelectElement>('mahjong-seats-select').map(sel => sel.dispatchEvent(new Event('change')))
   };
 
   // The first tap arms the button and the second, within a few seconds, restarts, so a stray tap never wipes a game
@@ -2778,6 +2794,14 @@ function main(): void {
     disconnectActiveArcade();
     forgetArcadeResume();
     ui.hideSet();
+  });
+
+  modalManager.register(
+    new ArcadeTheaterModal('mahjong-modal', ['#btn-close-mahjong', '#btn-close-mahjong-x'])
+  ).onClose(() => {
+    disconnectActiveArcade();
+    forgetArcadeResume();
+    ui.hideMahjong();
   });
 
   modalManager.register(
@@ -2868,6 +2892,10 @@ function main(): void {
     btn.addEventListener('click', () => ui.hideSet())
   );
 
+  fromNullable(document.getElementById('btn-close-mahjong')).map(btn =>
+    btn.addEventListener('click', () => ui.hideMahjong())
+  );
+
   // Universal Arcade Rules Modal Controls & Theater Guide Triggers
   fromNullable(document.getElementById('btn-close-arcade-rules')).map(btn =>
     btn.addEventListener('click', () => ui.hideArcadeRules())
@@ -2903,6 +2931,9 @@ function main(): void {
   fromNullable(document.getElementById('btn-set-rules')).map(btn =>
     btn.addEventListener('click', () => ui.showArcadeRules(ArcadeGameEnum.Set))
   );
+  fromNullable(document.getElementById('btn-mahjong-rules')).map(btn =>
+    btn.addEventListener('click', () => ui.showArcadeRules(ArcadeGameEnum.Mahjong))
+  );
 
   // Fullscreen Table Toggles
   const setupFullscreenToggle = (buttonId: string,
@@ -2928,6 +2959,7 @@ function main(): void {
   setupFullscreenToggle('btn-uno-fullscreen', 'uno-modal');
   setupFullscreenToggle('btn-avalon-fullscreen', 'avalon-modal');
   setupFullscreenToggle('btn-set-fullscreen', 'set-modal');
+  setupFullscreenToggle('btn-mahjong-fullscreen', 'mahjong-modal');
 
   document.addEventListener('fullscreenchange', () => {
     const isFs = !!document.fullscreenElement;
@@ -2939,7 +2971,8 @@ function main(): void {
       'btn-phase10-fullscreen',
       'btn-uno-fullscreen',
       'btn-avalon-fullscreen',
-      'btn-set-fullscreen'
+      'btn-set-fullscreen',
+      'btn-mahjong-fullscreen'
     ].forEach(id => {
       fromNullable(document.getElementById(id)).map(btn => {
         btn.innerHTML = `<span class="material-symbols-rounded text-lg">${isFs ? 'fullscreen_exit' : 'fullscreen'}</span>`;
@@ -3369,6 +3402,11 @@ function main(): void {
       setSolitaireMode(false);
       renderSolitaireBoard();
       ui.showSolitaire();
+    } else if (targetGame === 'mahjong') {
+      setMahjongLiveMode(false);
+      renderMahjongTheater();
+      runMahjongBots();
+      ui.showMahjong();
     }
   };
 
@@ -3451,6 +3489,13 @@ function main(): void {
       setSolitaireMode(true, !isLocalPlayerHost);
       renderSolitaireBoard();
       ui.showSolitaire();
+    } else if (game === 'mahjong') {
+      mahjongLiveCode = code;
+      setMahjongVariantMode(MahjongModeEnum.Tabletop);
+      mahjongEngine.claimSeatForHuman(0, playerName);
+      setMahjongLiveMode(true);
+      renderMahjongTheater();
+      ui.showMahjong();
     }
   };
 
@@ -3644,7 +3689,15 @@ function main(): void {
         ...playerListSeats(() => unoEngine)
       }),
       [ArcadeGameEnum.Avalon]: () => some({ engine: engineRef(() => avalonEngine), rerender: () => renderAvalonTable(), ...playerListSeats(() => avalonEngine) }),
-      [ArcadeGameEnum.Set]: () => some({ engine: engineRef(() => setEngine), rerender: () => renderSetTable(), ...playerListSeats(() => setEngine) })
+      [ArcadeGameEnum.Set]: () => some({ engine: engineRef(() => setEngine), rerender: () => renderSetTable(), ...playerListSeats(() => setEngine) }),
+      [ArcadeGameEnum.Mahjong]: () => some({
+        engine: engineRef(() => mahjongEngine),
+        rerender: () => {
+          renderMahjongTheater();
+          runMahjongBots();
+        },
+        ...playerListSeats(() => mahjongEngine)
+      })
     });
 
   // DB-driven arcade pacing (tbl_cfg_system_controls), clamped to sane bounds
@@ -3786,7 +3839,8 @@ function main(): void {
       [ArcadeGameEnum.Uno, ui.isUnoVisible()],
       [ArcadeGameEnum.Avalon, ui.isAvalonVisible()],
       [ArcadeGameEnum.Set, ui.isSetVisible()],
-      [ArcadeGameEnum.Solitaire, ui.isSolitaireVisible()]
+      [ArcadeGameEnum.Solitaire, ui.isSolitaireVisible()],
+      [ArcadeGameEnum.Mahjong, ui.isMahjongVisible()]
     ] as const).find(([, visible]) => visible)).map(([game]) => game);
 
   const arcadeTableSnapshotFor = (game: ArcadeGameEnum): unknown =>
@@ -3934,6 +3988,7 @@ function main(): void {
   /** Host only: each guest move, applied to the sender's own seat and only on their turn. */
   const intentHandlers = createArcadeIntentHandlers({
     bardice: () => barDiceEngine,
+    mahjong: () => mahjongEngine,
     uno: () => unoEngine,
     skipbo: () => skipboEngine,
     phase10: () => phase10Engine,
@@ -7366,6 +7421,645 @@ function main(): void {
     el.addEventListener('click', () => copyArcadeMatchCode(barDiceLiveCode, null, 'Wisconsin Bar Dice'))
   );
 
+  // =========================================================================
+  // Sanctuary Mahjong Dual-Mode Theater (4-Player Tabletop & Shanghai 144)
+  // =========================================================================
+  let mahjongEngine = new SanctuaryMahjongEngine(4, 'You (East 東)');
+  let shanghaiEngine = new ShanghaiSolitaireEngine();
+  let mahjongVariantMode: MahjongModeEnum = MahjongModeEnum.Tabletop;
+  let mahjongLiveCode = generateArcadeCode(GameCodePrefixEnum.Mahjong);
+  let selectedMahjongTileId: Option<string> = none();
+  let lastRenderedRiverCount = 0;
+  let lastRenderedMahjongStageKey = '';
+
+  const mahjongSeats = turnTableSeat(
+    () => mahjongEngine.state.players,
+    () => mahjongEngine.state.currentTurnIndex
+  );
+
+  const renderMahjongFaceTileHtml = (tile: MahjongTile,
+                                     isSelected: boolean,
+                                     canInteract: boolean,
+                                     dataAttrName: string,
+                                     dataAttrValue: string,
+                                     extraClass: string = ''): string => {
+    if (isHiddenTilePlaceholder(tile)) {
+      return '<span class="mahjong-tile-back inline-flex items-center justify-center text-emerald-300/70 text-xs" aria-hidden="true">🀫</span>';
+    }
+    const suitAccent =
+      tile.suit === 'characters' || (tile.suit === 'dragons' && tile.value === 1)
+        ? 'text-red-700'
+        : tile.suit === 'bamboo' || (tile.suit === 'dragons' && tile.value === 2)
+          ? 'text-emerald-800'
+          : tile.suit === 'dots'
+            ? 'text-sky-900'
+            : 'text-stone-900';
+
+    return `
+      <button
+        type="button"
+        ${dataAttrName}="${escapeHtml(dataAttrValue)}"
+        aria-pressed="${isSelected ? 'true' : 'false'}"
+        aria-label="${escapeHtml(tile.fullName)}"
+        ${canInteract ? '' : 'disabled'}
+        class="mahjong-tile-ui ${isSelected ? 'is-selected' : ''} ${extraClass} inline-flex flex-col items-center justify-between px-1.5 py-1 ${canInteract ? 'cursor-pointer' : 'cursor-default'}"
+      >
+        <span class="text-xl sm:text-2xl leading-none ${suitAccent}" aria-hidden="true">${tile.glyph}</span>
+        <span class="text-[9px] sm:text-[10px] font-mono font-extrabold tracking-tight text-stone-800 leading-none">${escapeHtml(tile.shortLabel)}</span>
+      </button>
+    `;
+  };
+
+  const renderMahjongTabletopView = (): void => {
+    scheduleArcadeStateSync();
+    const s = mahjongEngine.state;
+    const localSeatOpt = localSeatKeyFor('p1');
+    const localId = localSeatOpt.getOrElse('p1');
+    const localPlayer = s.players.find(p => p.id === localId) ?? s.players[0]!;
+    const activePlayer = s.players[s.currentTurnIndex];
+    const isMyDiscardTurn = s.stage === MahjongStageEnum.Discard && mahjongSeats.isLocalTurn();
+
+    // Keep selectedMahjongTileId valid within localPlayer.hand
+    selectedMahjongTileId = selectedMahjongTileId.filter(tid =>
+      localPlayer.hand.some(t => !isHiddenTilePlaceholder(t) && t.id === tid)
+    );
+
+    domById('mahjong-wall-count').map(el => {
+      el.textContent = `${s.wall.length} tiles`;
+    });
+    domById('mahjong-round-badge').map(el => {
+      el.textContent = `East R${s.roundNumber}`;
+    });
+    domById<HTMLSelectElement>('mahjong-seats-select').map(sel => {
+      sel.value = String(s.players.length);
+    });
+
+    // 1. Seats Track
+    domById('mahjong-seats-track').map(track => {
+      track.innerHTML = s.players.map((p, idx) => {
+        const isTurn = (s.stage === MahjongStageEnum.Discard || s.stage === MahjongStageEnum.ClaimWindow) && idx === s.currentTurnIndex;
+        const isWinner = s.winnerId.map(wid => wid === p.id).getOrElse(false);
+        const ownerParticipantId = fromNullable(liveSeatOwners[p.id]);
+        const canKick = isArcadeLive() &&
+          isLocalPlayerHost &&
+          ownerParticipantId.filter(oid => oid !== arcadeParticipantId).isSome();
+
+        const borderCls = isWinner
+          ? 'border-amber-300 bg-amber-950/75 ring-2 ring-amber-400/60'
+          : isTurn
+            ? 'border-emerald-400 bg-emerald-950/80 ring-2 ring-emerald-400/40'
+            : 'border-white/15 bg-black/55';
+
+        const kickBtn = canKick
+          ? `<button type="button" data-kick-participant="${escapeHtml(ownerParticipantId.getOrElse(''))}" data-kick-name="${escapeHtml(p.name)}" aria-label="Remove ${escapeHtml(p.name)}" class="ml-1 px-1.5 py-0.5 rounded bg-red-900/75 hover:bg-red-700 text-red-100 text-[9px] font-bold">✕</button>`
+          : '';
+
+        return `
+          <div class="px-3 py-1.5 rounded-xl border ${borderCls} flex flex-col gap-0.5 min-w-[138px]">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="font-bold text-xs text-amber-100 truncate">${escapeHtml(p.seatWindLabel)} • ${escapeHtml(p.name)}${p.id === localPlayer.id ? ' (You)' : ''}</span>
+              ${kickBtn}
+            </div>
+            <div class="flex items-center justify-between text-[10px] font-mono text-stone-300">
+              <span>${p.hand.length} tiles • ${p.exposedMelds.length} meld${p.exposedMelds.length === 1 ? '' : 's'}</span>
+              <span class="font-bold text-emerald-300">${p.score} pts</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      track.querySelectorAll<HTMLElement>('[data-kick-participant]').forEach(btn => {
+        btn.addEventListener('click', (e: Event) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const targetId = btn.getAttribute('data-kick-participant') || '';
+          const targetName = btn.getAttribute('data-kick-name') || 'Player';
+          if (targetId) kickLiveParticipant(targetId, targetName);
+        });
+      });
+    });
+
+    // 2. Turn Indicator & Discard River
+    domById('mahjong-turn-indicator').map(el => {
+      el.textContent = match(s.stage, {
+        [MahjongStageEnum.Discard]: () =>
+          activePlayer
+            ? `${activePlayer.seatWindLabel} (${activePlayer.name})${isMyDiscardTurn ? ' • Tap a tile to select, tap again or click Discard' : ' • Thinking…'}`
+            : 'Discard Phase',
+        [MahjongStageEnum.ClaimWindow]: () => 'Claim Window Open — Ron / Kong / Pung / Chow or Pass!',
+        [MahjongStageEnum.Mahjong]: () => '🀄 MAHJONG DECLARED!',
+        [MahjongStageEnum.WallDraw]: () => '🧱 Wall Exhausted — Hand Drawn'
+      });
+    });
+
+    domById('mahjong-discard-river').map(river => {
+      if (s.discardRiver.length === 0) {
+        river.innerHTML = '<span class="text-xs text-stone-400 italic">No tiles discarded yet this hand.</span>';
+        lastRenderedRiverCount = 0;
+        return;
+      }
+      river.innerHTML = s.discardRiver.map((entry, idx) => {
+        const isLatest = idx === s.discardRiver.length - 1;
+        return renderMahjongFaceTileHtml(
+          entry.tile,
+          false,
+          false,
+          'data-river-idx',
+          String(idx),
+          isLatest ? 'ring-2 ring-amber-400 scale-105' : 'opacity-90 scale-95'
+        );
+      }).join('');
+
+      if (s.discardRiver.length > lastRenderedRiverCount) {
+        lastRenderedRiverCount = s.discardRiver.length;
+        const latestEl = river.querySelector<HTMLElement>(`[data-river-idx="${s.discardRiver.length - 1}"]`) ?? undefined;
+        animateMahjongRiverDiscard(latestEl);
+      }
+    });
+
+    // 3. Interactive Claim Window Callout Bar
+    const isEligibleClaimant =
+      s.stage === MahjongStageEnum.ClaimWindow &&
+      s.eligibleClaimPlayerIds.includes(localPlayer.id) &&
+      !s.passedClaimPlayerIds.includes(localPlayer.id);
+    const localClaims = isEligibleClaimant
+      ? mahjongEngine.getLegalClaimsForPlayer(localPlayer.id)
+      : { canMahjong: false, canKong: false, canPung: false, chowOptions: [] };
+
+    domById('mahjong-claim-bar').map(bar => {
+      bar.classList.toggle('hidden', !isEligibleClaimant);
+      if (isEligibleClaimant) {
+        s.lastDiscardedTile.map(d => {
+          domById('mahjong-claim-prompt').map(p => {
+            p.textContent = `Claim ${d.glyph} ${d.fullName}?`;
+          });
+        });
+        domById('mahjong-btn-claim-ron').map(b => b.classList.toggle('hidden', !localClaims.canMahjong));
+        domById('mahjong-btn-claim-kong').map(b => b.classList.toggle('hidden', !localClaims.canKong));
+        domById('mahjong-btn-claim-pung').map(b => b.classList.toggle('hidden', !localClaims.canPung));
+        domById('mahjong-btn-claim-chow').map(b => b.classList.toggle('hidden', localClaims.chowOptions.length === 0));
+      }
+    });
+
+    // 4. Status Banner
+    domById('mahjong-status-banner').map(banner => {
+      const msg = s.historyText[s.historyText.length - 1] ?? 'Select a tile to discard.';
+      banner.textContent = msg;
+      const stageKey = `${s.stage}:${s.roundNumber}:${s.winnerId.getOrElse('')}`;
+      if (stageKey !== lastRenderedMahjongStageKey) {
+        lastRenderedMahjongStageKey = stageKey;
+        animateMahjongCalloutBanner(banner);
+      }
+    });
+
+    // 5. Local Exposed Melds & Concealed Rack
+    domById('mahjong-local-melds').map(meldsEl => {
+      if (localPlayer.exposedMelds.length === 0) {
+        meldsEl.innerHTML = '';
+        return;
+      }
+      meldsEl.innerHTML = localPlayer.exposedMelds.map(m => `
+        <div class="px-2 py-1 rounded-xl bg-emerald-950/75 border border-amber-400/40 flex items-center gap-1">
+          <span class="text-[10px] font-mono uppercase font-bold text-amber-300 mr-1">${escapeHtml(m.type)}</span>
+          ${m.tiles.map(t => `<span class="text-lg leading-none" title="${escapeHtml(t.fullName)}">${isHiddenTilePlaceholder(t) ? '🀫' : t.glyph}</span>`).join('')}
+        </div>
+      `).join('');
+    });
+
+    domById('mahjong-player-rack').map(rack => {
+      rack.innerHTML = localPlayer.hand.map(tile => {
+        const isSel = !isHiddenTilePlaceholder(tile) && selectedMahjongTileId.map(id => id === tile.id).getOrElse(false);
+        return renderMahjongFaceTileHtml(
+          tile,
+          isSel,
+          isMyDiscardTurn && !isHiddenTilePlaceholder(tile),
+          'data-mahj-rack-tile',
+          isHiddenTilePlaceholder(tile) ? '' : tile.id
+        );
+      }).join('');
+
+      rack.querySelectorAll<HTMLElement>('[data-mahj-rack-tile]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tid = btn.getAttribute('data-mahj-rack-tile') || '';
+          if (!tid || !isMyDiscardTurn) return;
+          const alreadySelected = selectedMahjongTileId.map(cur => cur === tid).getOrElse(false);
+          if (alreadySelected) {
+            triggerMahjongDiscard(tid);
+          } else {
+            selectedMahjongTileId = some(tid);
+            soundFX.playSelect();
+            renderMahjongTabletopView();
+          }
+        });
+      });
+    });
+
+    // 6. Action Dock States
+    const canTsumo = isMyDiscardTurn && mahjongEngine.canDeclareSelfDrawMahjong(localPlayer.id);
+    const canAnkang = isMyDiscardTurn && mahjongEngine.getAvailableConcealedKongTiles(localPlayer.id).isSome();
+    domById<HTMLButtonElement>('mahjong-btn-discard').map(b => {
+      b.disabled = !isMyDiscardTurn || selectedMahjongTileId.isNone();
+    });
+    domById<HTMLButtonElement>('mahjong-btn-tsumo').map(b => {
+      b.disabled = !canTsumo;
+    });
+    domById<HTMLButtonElement>('mahjong-btn-ankang').map(b => {
+      b.disabled = !canAnkang;
+    });
+  };
+
+  const renderShanghaiSolitaireView = (): void => {
+    const s = shanghaiEngine.state;
+    const activeSlots = shanghaiEngine.getActiveSlots();
+    const openPairs = shanghaiEngine.getAvailablePairs();
+
+    domById('shanghai-remaining-count').map(el => {
+      el.textContent = String(activeSlots.length);
+    });
+    domById('shanghai-open-pairs').map(el => {
+      el.textContent = String(openPairs.length);
+    });
+    domById('shanghai-score').map(el => {
+      el.textContent = String(s.score);
+    });
+    domById('shanghai-status-text').map(el => {
+      el.textContent = match(s.stage, {
+        [MahjongSolitaireStageEnum.Playing]: () =>
+          s.selectedSlotId.fold(
+            () => 'Tap any bright uncovered tile (open on Left or Right) to begin matching!',
+            () => 'Now tap a matching free tile (any Flower matches any Flower; any Season matches any Season)!'
+          ),
+        [MahjongSolitaireStageEnum.Won]: () => '🏆 SANCTUARY PYRAMID CLEARED! All 144 tiles matched!',
+        [MahjongSolitaireStageEnum.Stalled]: () => 'No open pairs remain — tap "Shuffle Remaining" or "Undo Pair"!'
+      });
+    });
+
+    domById('shanghai-pyramid-board').map(board => {
+      const hintIds = s.hintPair.fold<readonly string[]>(() => [], pair => pair);
+      board.innerHTML = activeSlots
+        .slice()
+        .sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x)
+        .map(slot => {
+          const isFree = shanghaiEngine.isSlotFree(slot.slotId);
+          const isSel = s.selectedSlotId.map(id => id === slot.slotId).getOrElse(false);
+          const isHint = hintIds.includes(slot.slotId);
+          const leftPx = slot.x * 23 + 18 - slot.z * 4;
+          const topPx = slot.y * 26 + 14 - slot.z * 5;
+          const zIndex = slot.z * 20 + slot.y;
+          const stateCls = isSel
+            ? 'is-selected'
+            : isHint
+              ? 'is-hint'
+              : isFree
+                ? ''
+                : 'opacity-65 brightness-75';
+
+          return `
+            <button
+              type="button"
+              data-shanghai-slot="${slot.slotId}"
+              aria-pressed="${isSel ? 'true' : 'false'}"
+              aria-label="${escapeHtml(slot.tile.fullName)} Layer ${slot.z + 1}${isFree ? ', free' : ', blocked'}"
+              style="position:absolute; left:${leftPx}px; top:${topPx}px; z-index:${zIndex}; width:44px; height:56px;"
+              class="mahjong-tile-ui ${stateCls} flex flex-col items-center justify-between px-1 py-0.5 cursor-pointer"
+            >
+              <span class="text-lg leading-none" aria-hidden="true">${slot.tile.glyph}</span>
+              <span class="text-[8px] font-mono font-bold text-stone-800 leading-none">${escapeHtml(slot.tile.shortLabel)}</span>
+            </button>
+          `;
+        })
+        .join('');
+
+      board.querySelectorAll<HTMLElement>('[data-shanghai-slot]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const slotId = btn.getAttribute('data-shanghai-slot') || '';
+          shanghaiEngine.selectSlot(slotId).match({
+            Ok: ({ matched, state: nextState }) => {
+              if (matched) {
+                if (nextState.stage === MahjongSolitaireStageEnum.Won) {
+                  soundFX.playCathedralOrganAndBell();
+                } else {
+                  soundFX.playStoneSlide(0.24);
+                }
+              } else {
+                soundFX.playSelect();
+              }
+              renderShanghaiSolitaireView();
+              const refreshed = board.querySelector<HTMLElement>(`[data-shanghai-slot="${slotId}"]`) ?? undefined;
+              animateShanghaiTileTap(refreshed, nextState.selectedSlotId.isSome());
+            },
+            Err: err => ui.showTemporaryBanner(err.message, 2000)
+          });
+        });
+      });
+    });
+  };
+
+  const renderMahjongTheater = (): void => {
+    if (mahjongVariantMode === MahjongModeEnum.Tabletop) {
+      renderMahjongTabletopView();
+    } else {
+      renderShanghaiSolitaireView();
+    }
+  };
+
+  const runMahjongBots = createBotDriver(
+    () =>
+      mahjongVariantMode !== MahjongModeEnum.Tabletop ||
+      mahjongEngine.state.stage !== MahjongStageEnum.Discard,
+    () => mahjongSeats.isBotTurn(),
+    () => {
+      mahjongEngine.stepBotTurn().match({
+        Ok: res => {
+          if (res === 'won') {
+            soundFX.playCathedralOrganAndBell();
+          } else {
+            soundFX.playStoneSlide(0.22);
+          }
+        },
+        Err: () => undefined
+      });
+    },
+    () => renderMahjongTheater()
+  );
+
+  const setMahjongVariantMode = (mode: MahjongModeEnum): void => {
+    mahjongVariantMode = mode;
+    const isTabletop = mode === MahjongModeEnum.Tabletop;
+    domById('mahjong-mode-tab-tabletop').map(tab => {
+      tab.setAttribute('aria-selected', isTabletop ? 'true' : 'false');
+    });
+    domById('mahjong-mode-tab-solitaire').map(tab => {
+      tab.setAttribute('aria-selected', isTabletop ? 'false' : 'true');
+    });
+    domById('mahjong-panel-tabletop').map(panel => {
+      panel.hidden = !isTabletop;
+    });
+    domById('mahjong-panel-solitaire').map(panel => {
+      panel.hidden = isTabletop;
+    });
+    domById('mahjong-seats-control-wrap').map(wrap => {
+      wrap.classList.toggle('hidden', !isTabletop);
+    });
+    renderMahjongTheater();
+    if (isTabletop) runMahjongBots();
+  };
+
+  const setMahjongLiveMode = (isLive: boolean): void => {
+    domById('mahjong-live-session-info').map(el => {
+      el.classList.toggle('hidden', !isLive);
+      el.classList.toggle('flex', isLive);
+    });
+    domById('mahjong-live-code').map(el => {
+      el.textContent = mahjongLiveCode;
+    });
+    domById('mahjong-tab-ai').map(btn => {
+      btn.className = !isLive
+        ? 'px-2.5 py-1 rounded-xl bg-emerald-500 text-stone-950 font-bold text-[11px] transition'
+        : 'px-2.5 py-1 rounded-xl bg-transparent hover:bg-white/10 text-emerald-300 font-bold text-[11px] transition';
+    });
+    domById('mahjong-tab-live').map(btn => {
+      btn.className = isLive
+        ? 'px-2.5 py-1 rounded-xl bg-emerald-500 text-stone-950 font-bold text-[11px] transition'
+        : 'px-2.5 py-1 rounded-xl bg-transparent hover:bg-white/10 text-emerald-300 font-bold text-[11px] transition';
+    });
+
+    if (isLive) {
+      setMahjongVariantMode(MahjongModeEnum.Tabletop);
+      setupArcadeRealtimeSession(
+        ArcadeGameEnum.Mahjong,
+        mahjongLiveCode,
+        verifiedPlayerName.getOrElse('East Wind Scholar'),
+        () => {
+          renderMahjongTheater();
+          runMahjongBots();
+        }
+      );
+    } else {
+      disconnectActiveArcade();
+      if (typeof window !== 'undefined' && window.location.search) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    }
+    renderMahjongTheater();
+    runMahjongBots();
+  };
+
+  const triggerMahjongDiscard = (tileId: string): void => {
+    const localId = localSeatKeyFor('p1').getOrElse('p1');
+    if (isLiveGuest()) {
+      selectedMahjongTileId = none();
+      sendArcadeIntent('mahj_discard', { tileId });
+      return;
+    }
+    mahjongEngine.discardTile(localId, tileId).match({
+      Ok: () => {
+        selectedMahjongTileId = none();
+        soundFX.playStoneSlide(0.25);
+        renderMahjongTheater();
+        runMahjongBots();
+      },
+      Err: err => ui.showTemporaryBanner(err.message, 2200)
+    });
+  };
+
+  const triggerMahjongClaim = (action: MahjongClaimActionEnum): void => {
+    const localId = localSeatKeyFor('p1').getOrElse('p1');
+    if (isLiveGuest()) {
+      sendArcadeIntent('mahj_claim', { action });
+      return;
+    }
+    mahjongEngine.respondToClaimWindow(localId, action).match({
+      Ok: nextState => {
+        if (nextState.stage === MahjongStageEnum.Mahjong) {
+          soundFX.playCathedralOrganAndBell();
+        } else {
+          soundFX.playSelect();
+        }
+        renderMahjongTheater();
+        runMahjongBots();
+      },
+      Err: err => ui.showTemporaryBanner(err.message, 2200)
+    });
+  };
+
+  domById('mahjong-mode-tab-tabletop').map(tab => {
+    tab.addEventListener('click', () => setMahjongVariantMode(MahjongModeEnum.Tabletop));
+    tab.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        domById('mahjong-mode-tab-solitaire').map(other => {
+          other.focus();
+          setMahjongVariantMode(MahjongModeEnum.Solitaire);
+        });
+      }
+    });
+  });
+
+  domById('mahjong-mode-tab-solitaire').map(tab => {
+    tab.addEventListener('click', () => setMahjongVariantMode(MahjongModeEnum.Solitaire));
+    tab.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        domById('mahjong-mode-tab-tabletop').map(other => {
+          other.focus();
+          setMahjongVariantMode(MahjongModeEnum.Tabletop);
+        });
+      }
+    });
+  });
+
+  domById('mahjong-btn-discard').map(btn =>
+    btn.addEventListener('click', () => {
+      selectedMahjongTileId.map(tid => triggerMahjongDiscard(tid));
+    })
+  );
+
+  domById('mahjong-btn-tsumo').map(btn =>
+    btn.addEventListener('click', () => {
+      const localId = localSeatKeyFor('p1').getOrElse('p1');
+      if (isLiveGuest()) {
+        sendArcadeIntent('mahj_tsumo', {});
+        return;
+      }
+      mahjongEngine.declareSelfDrawMahjong(localId).match({
+        Ok: () => {
+          soundFX.playCathedralOrganAndBell();
+          renderMahjongTheater();
+        },
+        Err: err => ui.showTemporaryBanner(err.message, 2200)
+      });
+    })
+  );
+
+  domById('mahjong-btn-ankang').map(btn =>
+    btn.addEventListener('click', () => {
+      const localId = localSeatKeyFor('p1').getOrElse('p1');
+      if (isLiveGuest()) {
+        sendArcadeIntent('mahj_concealed_kong', {});
+        return;
+      }
+      mahjongEngine.declareConcealedKong(localId).match({
+        Ok: () => {
+          soundFX.playSelect();
+          renderMahjongTheater();
+        },
+        Err: err => ui.showTemporaryBanner(err.message, 2200)
+      });
+    })
+  );
+
+  domById('mahjong-btn-claim-ron').map(btn =>
+    btn.addEventListener('click', () => triggerMahjongClaim(MahjongClaimActionEnum.Mahjong))
+  );
+  domById('mahjong-btn-claim-kong').map(btn =>
+    btn.addEventListener('click', () => triggerMahjongClaim(MahjongClaimActionEnum.Kong))
+  );
+  domById('mahjong-btn-claim-pung').map(btn =>
+    btn.addEventListener('click', () => triggerMahjongClaim(MahjongClaimActionEnum.Pung))
+  );
+  domById('mahjong-btn-claim-chow').map(btn =>
+    btn.addEventListener('click', () => triggerMahjongClaim(MahjongClaimActionEnum.Chow))
+  );
+  domById('mahjong-btn-claim-pass').map(btn =>
+    btn.addEventListener('click', () => triggerMahjongClaim(MahjongClaimActionEnum.Pass))
+  );
+
+  domById('mahjong-btn-next-hand').map(btn =>
+    btn.addEventListener('click', () => {
+      if (blockGuestTableReset()) return;
+      selectedMahjongTileId = none();
+      lastRenderedRiverCount = 0;
+      mahjongEngine.startNextHand();
+      soundFX.playSelect();
+      renderMahjongTheater();
+      runMahjongBots();
+    })
+  );
+
+  domById<HTMLSelectElement>('mahjong-seats-select').map(sel =>
+    sel.addEventListener('change', () => {
+      if (blockGuestTableReset()) return;
+      const seats = parseInt(sel.value || '4', 10);
+      selectedMahjongTileId = none();
+      lastRenderedRiverCount = 0;
+      mahjongEngine = new SanctuaryMahjongEngine(
+        seats,
+        verifiedPlayerName.getOrElse('You (East 東)')
+      );
+      reseatAfterHostTableReset();
+      soundFX.playSelect();
+      renderMahjongTheater();
+      runMahjongBots();
+    })
+  );
+
+  domById('shanghai-btn-hint').map(btn =>
+    btn.addEventListener('click', () => {
+      shanghaiEngine.requestHint().match({
+        Some: () => {
+          soundFX.playSelect();
+          renderShanghaiSolitaireView();
+        },
+        None: () => ui.showTemporaryBanner('No open pairs remain — try Shuffle Remaining!', 2200)
+      });
+    })
+  );
+
+  domById('shanghai-btn-shuffle').map(btn =>
+    btn.addEventListener('click', () => {
+      shanghaiEngine.shuffleRemaining().match({
+        Ok: () => {
+          soundFX.playStoneSlide(0.28);
+          renderShanghaiSolitaireView();
+        },
+        Err: err => ui.showTemporaryBanner(err.message, 2000)
+      });
+    })
+  );
+
+  domById('shanghai-btn-undo').map(btn =>
+    btn.addEventListener('click', () => {
+      shanghaiEngine.undo().match({
+        Ok: () => {
+          soundFX.playSelect();
+          renderShanghaiSolitaireView();
+        },
+        Err: err => ui.showTemporaryBanner(err.message, 2000)
+      });
+    })
+  );
+
+  domById('shanghai-btn-new').map(btn =>
+    btn.addEventListener('click', () => {
+      shanghaiEngine.restartGame();
+      soundFX.playSelect();
+      renderShanghaiSolitaireView();
+    })
+  );
+
+  domById('mahjong-tab-ai').map(btn =>
+    btn.addEventListener('click', () => setMahjongLiveMode(false))
+  );
+
+  domById('mahjong-tab-live').map(btn =>
+    btn.addEventListener('click', () => {
+      isLocalPlayerHost = true;
+      mahjongLiveCode = generateArcadeCode(GameCodePrefixEnum.Mahjong);
+      setMahjongLiveMode(true);
+    })
+  );
+
+  domById('btn-mahjong-copy-link').map(btn =>
+    btn.addEventListener('click', () => copyArcadeMatchLink(mahjongLiveCode, btn, 'Sanctuary Mahjong'))
+  );
+  domById('btn-mahjong-copy-code').map(btn =>
+    btn.addEventListener('click', () => copyArcadeMatchCode(mahjongLiveCode, btn, 'Sanctuary Mahjong'))
+  );
+  domById('mahjong-live-code').map(el =>
+    el.addEventListener('click', () => copyArcadeMatchCode(mahjongLiveCode, null, 'Sanctuary Mahjong'))
+  );
+
   // Arcade Hub Dual Buttons (Play vs AI & Play Live)
   document.querySelectorAll('[data-game-ai]').forEach(btn => {
     btn.addEventListener('click', (e: Event) => {
@@ -7426,6 +8120,12 @@ function main(): void {
         setSolitaireMode(false);
         renderSolitaireBoard();
         ui.showSolitaire();
+      } else if (targetGame === 'mahjong') {
+        ui.hideArcadeHub();
+        setMahjongLiveMode(false);
+        renderMahjongTheater();
+        runMahjongBots();
+        ui.showMahjong();
       } else if (targetGame && targetGame in ARCADE_GAMES) {
         const gameMeta = ARCADE_GAMES[targetGame];
         ui.setHubQuickJoinFeedback(
@@ -7501,6 +8201,12 @@ function main(): void {
         setSolitaireMode(true, false);
         renderSolitaireBoard();
         ui.showSolitaire();
+      } else if (targetGame === 'mahjong') {
+        mahjongLiveCode = generateArcadeCode(GameCodePrefixEnum.Mahjong);
+        ui.hideArcadeHub();
+        setMahjongLiveMode(true);
+        renderMahjongTheater();
+        ui.showMahjong();
       } else if (targetGame && targetGame in ARCADE_GAMES) {
         const gameMeta = ARCADE_GAMES[targetGame];
         ui.setHubQuickJoinFeedback(
@@ -7534,7 +8240,7 @@ function main(): void {
       },
       None: () => {
         ui.setHubQuickJoinFeedback(
-          'Please enter a valid session code (e.g. BAR-XXXX, SANCT-XXXX, BJK-XXXX, POKER-XXXX, SKIP-XXXX, P10-XXXX, UNO-XXXX, AVALON-XXXX, SET-XXXX) or match link.',
+          'Please enter a valid session code (e.g. BAR-XXXX, SANCT-XXXX, BJK-XXXX, POKER-XXXX, SKIP-XXXX, P10-XXXX, UNO-XXXX, AVALON-XXXX, SET-XXXX, MAHJ-XXXX) or match link.',
           true
         );
       }

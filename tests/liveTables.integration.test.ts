@@ -12,7 +12,9 @@ import { CathedralPokerEngine } from '../src/games/poker/pokerEngine';
 import { BlackjackMultiSeatEngine } from '../src/games/blackjack/blackjackMultiSeatEngine';
 import { CathedralSolitaireEngine } from '../src/games/solitaire/solitaireEngine';
 import { WisconsinBarDiceEngine, type DieValue } from '../src/games/bardice/barDiceEngine';
-import { PokerActionEnum, PokerVariantEnum } from '../src/constants/gameEnums';
+import { SanctuaryMahjongEngine } from '../src/games/mahjong/mahjongEngine';
+import { createMahjongTile } from '../src/games/mahjong/mahjongTiles';
+import { MahjongSuitEnum, PokerActionEnum, PokerVariantEnum } from '../src/constants/gameEnums';
 
 /**
  * End-to-end live tables without a browser: the host runs the real engine and intent handlers, every
@@ -60,6 +62,7 @@ const idsUnder = (value: unknown,
 
 const engines = (overrides: Partial<ArcadeIntentEngines>): ArcadeIntentEngines => ({
   bardice: () => new WisconsinBarDiceEngine(4, 'Host'),
+  mahjong: () => new SanctuaryMahjongEngine(4, 'Host'),
   uno: () => new CardinalUnoEngine('Host', 4),
   skipbo: () => new SkipBoEngine('Host', 'Bot', 15, undefined, 4),
   phase10: () => new Phase10Engine('Host', 'Bot', undefined, 4),
@@ -286,6 +289,70 @@ describe('Live tables: host ↔ guest over the wire, every game', () => {
     expect(guest.state.lastCompletedTurn.isSome()).toBe(true);
   });
 
+  it('mahjong: conceals opponent hands and wall in public snapshot, routes discard & Ron claim over wire, and reveals on Mahjong', () => {
+    const host = new SanctuaryMahjongEngine(4, 'Host');
+    const guest = new SanctuaryMahjongEngine(4, 'Host');
+    const policy = HIDDEN_INFO_POLICIES.mahjong!;
+    host.claimSeatForHuman(1, 'Guest');
+    const owners: SeatOwners = { p1: HOST, p2: GUEST };
+    const handlers = createArcadeIntentHandlers(engines({ mahjong: () => host }));
+
+    // Public snapshot redacts every non-guest hand and compacts wall to { hiddenCount }
+    const first = publish(host, policy, owners, 'p2');
+    const otherSecretIds = idsUnder(
+      (wire(exportTableSnapshot(host)).state as any).players.filter((p: any) => p.id !== 'p2'),
+      ['hand']
+    ).concat(idsUnder(host.state.wall, [], true));
+    expect(otherSecretIds.length).toBeGreaterThan(80);
+    const publicJson = JSON.stringify(first.publicTable);
+    otherSecretIds.forEach(id => expect(publicJson).not.toContain(`"${id}"`));
+    expect((first.publicTable.state as any).wall).toEqual({ hiddenCount: host.state.wall.length });
+
+    guestReceives(guest, policy, first, 'p2');
+    expect(guest.state.players[1]!.hand).toEqual(wire(host.state.players[1]!.hand));
+
+    // Set Guest (p2) up 1 tile away from Ron Mahjong on 9 Dots!
+    const winning9Dot = createMahjongTile(MahjongSuitEnum.Dots, 9, 4);
+    const p2TenpaiHand = [
+      createMahjongTile(MahjongSuitEnum.Dots, 1, 1),
+      createMahjongTile(MahjongSuitEnum.Dots, 2, 1),
+      createMahjongTile(MahjongSuitEnum.Dots, 3, 1),
+      createMahjongTile(MahjongSuitEnum.Bamboo, 4, 1),
+      createMahjongTile(MahjongSuitEnum.Bamboo, 5, 1),
+      createMahjongTile(MahjongSuitEnum.Bamboo, 6, 1),
+      createMahjongTile(MahjongSuitEnum.Characters, 7, 1),
+      createMahjongTile(MahjongSuitEnum.Characters, 8, 1),
+      createMahjongTile(MahjongSuitEnum.Characters, 9, 1),
+      createMahjongTile(MahjongSuitEnum.Dragons, 1, 1),
+      createMahjongTile(MahjongSuitEnum.Dragons, 1, 2),
+      createMahjongTile(MahjongSuitEnum.Dragons, 1, 3),
+      createMahjongTile(MahjongSuitEnum.Dots, 9, 1)
+    ];
+    host.state = {
+      ...host.state,
+      players: host.state.players.map((p, idx) =>
+        idx === 0
+          ? { ...p, hand: [...p.hand.slice(0, 13), winning9Dot] }
+          : idx === 1
+            ? { ...p, hand: p2TenpaiHand }
+            : p
+      )
+    };
+
+    // Out-of-turn guest discard refused
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'mahj_discard', { tileId: p2TenpaiHand[0]!.id }).getOrThrow()).toBe(false);
+
+    // Host discards 9 Dots -> opens ClaimWindow for Guest -> Guest claims Ron Mahjong!
+    expect(host.discardTile('p1', winning9Dot.id).isSuccess()).toBe(true);
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'mahj_claim', { action: 'mahjong' }).getOrThrow()).toBe(true);
+    expect(host.state.winnerId.getOrThrow()).toBe('p2');
+
+    // Finished Mahjong hand reveals all hands publicly
+    const finalPub = publish(host, policy, owners, 'p2');
+    expect(Array.isArray((finalPub.publicTable.state as any).players[0].hand)).toBe(true);
+    expect((finalPub.publicTable.state as any).players[0].hand[0].hidden).toBeUndefined();
+  });
+
   it('solitaire: spectators mirror the player board exactly and cannot change it', () => {
     const player = new CathedralSolitaireEngine();
     const spectator = new CathedralSolitaireEngine();
@@ -315,7 +382,9 @@ describe('Live tables: host ↔ guest over the wire, every game', () => {
       ['bjk_stand', {}, '1'],
       ['avalon_assassinate', { targetId: 'p1' }, 'p2'],
       ['avalon_assassinate', { targetId: 'p1' }, assassin],
-      ['avalon_quest', { pass: true }, 'p1']
+      ['avalon_quest', { pass: true }, 'p1'],
+      ['mahj_tsumo', {}, 'p1'],
+      ['mahj_concealed_kong', {}, 'p1']
     ];
     intents.forEach(([type, payload, seat]) =>
       expect(typeof applyArcadeIntent(handlers, { [seat]: GUEST }, GUEST, type, payload).getOrThrow()).toBe('boolean'));

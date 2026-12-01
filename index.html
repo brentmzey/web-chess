@@ -1648,6 +1648,50 @@
                         </button>
                     </div>
                 </div>
+
+                <!-- 11. SANCTUARY MAHJONG (4-PLAYER TABLETOP & SHANGHAI SOLITAIRE) -->
+                <div class="arcade-card group relative p-5 rounded-3xl bg-emerald-950/25 hover:bg-emerald-950/45 border border-emerald-400/35 hover:border-amber-400/65 transition-all duration-300 flex flex-col justify-between shadow-xl">
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="w-11 h-11 rounded-2xl bg-emerald-950/90 border border-amber-400/50 flex items-center justify-center text-amber-300 shadow-md">
+                                <span class="material-symbols-rounded text-2xl" aria-hidden="true">grid_on</span>
+                            </div>
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-200 border border-amber-400/40">Dual Mode • Live &amp; AI</span>
+                        </div>
+                        <div>
+                            <h3 class="font-cathedral text-lg font-bold text-amber-100 tracking-wider">SANCTUARY MAHJONG</h3>
+                            <p class="text-xs text-stone-300 mt-1 line-clamp-2">4-Player Classical/Hong Kong Tabletop Mahjong (East/South/West/North vs AI &amp; Live) plus 144-Tile Shanghai Solitaire.</p>
+                        </div>
+                        <div class="flex items-center gap-3 text-[11px] text-stone-400 font-mono">
+                            <span class="flex items-center gap-1"><span class="material-symbols-rounded text-xs text-emerald-300" aria-hidden="true">groups</span> 2–4 Seats + Solo 144</span>
+                            <span class="flex items-center gap-1"><span class="material-symbols-rounded text-xs text-amber-300" aria-hidden="true">tag</span> MAHJ-XXXX</span>
+                        </div>
+                        <details class="text-xs text-stone-300 bg-black/40 rounded-xl p-2.5 border border-white/5 cursor-pointer">
+                            <summary class="font-semibold text-emerald-200 flex items-center gap-1 hover:text-emerald-100">
+                                <span class="material-symbols-rounded text-sm" aria-hidden="true">menu_book</span>
+                                <span>How to Play &amp; Dual-Mode Rules</span>
+                            </summary>
+                            <div class="mt-2 text-[11px] text-stone-300 space-y-1 pl-1 border-l-2 border-amber-400/35">
+                                <p><strong class="text-amber-100">4-Player Tabletop:</strong> Form 4 Melds (Chow, Pung, Kong) + 1 Pair (or 7 Pairs) from 136 tiles with Hong Kong Fan scoring and concealed-hand multiplayer privacy.</p>
+                                <p><strong class="text-amber-100">Shanghai Solitaire:</strong> Match uncovered free pairs across a guaranteed-solvable 5-layer 144-tile Sanctuary Pyramid.</p>
+                                <a href="https://en.wikipedia.org/wiki/Mahjong" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 hover:underline font-bold mt-1">
+                                    <span>Official Mahjong Rules &amp; Scoring Guide (Wikipedia)</span>
+                                    <span class="material-symbols-rounded text-xs" aria-hidden="true">open_in_new</span>
+                                </a>
+                            </div>
+                        </details>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 mt-4">
+                        <button type="button" data-game-ai="mahjong" class="py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-cathedral font-bold text-xs tracking-wider flex items-center justify-center gap-1 shadow-md transition">
+                            <span class="material-symbols-rounded text-sm" aria-hidden="true">smart_toy</span>
+                            <span>PLAY VS AI</span>
+                        </button>
+                        <button type="button" data-game-live="mahjong" class="py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-cathedral font-bold text-xs tracking-wider flex items-center justify-center gap-1 shadow-md transition">
+                            <span class="material-symbols-rounded text-sm" aria-hidden="true">sensors</span>
+                            <span>LIVE TABLE</span>
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -1678,6 +1722,7 @@
                     <option value="avalon">⚔️ The Resistance: Avalon</option>
                     <option value="set">🔺 Sacred Geometry SET</option>
                     <option value="solitaire">🃏 Cathedral Solitaire</option>
+                    <option value="mahjong">🀄 Sanctuary Mahjong</option>
                 </select>
                 <button type="button" id="btn-close-blackjack" data-arcade-nav="chess" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-stone-400 hover:text-stone-200 border border-white/10 text-xs font-medium transition" title="Exit to 3D Chess Sanctuary" aria-label="Return to Sanctuary">
                     <span class="material-symbols-rounded text-base">church</span>
@@ -1872,6 +1917,7 @@
                     <option value="avalon">⚔️ The Resistance: Avalon</option>
                     <option value="set">🔺 Sacred Geometry SET</option>
                     <option value="solitaire">🃏 Cathedral Solitaire</option>
+                    <option value="mahjong">🀄 Sanctuary Mahjong</option>
                 </select>
                 <button type="button" id="btn-close-poker" data-arcade-nav="chess" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-stone-400 hover:text-stone-200 border border-white/10 text-xs font-medium transition" title="Exit to 3D Chess Sanctuary" aria-label="Return to Sanctuary">
                     <span class="material-symbols-rounded text-base">church</span>
@@ -2071,6 +2117,7 @@
                     <option value="avalon">⚔️ The Resistance: Avalon</option>
                     <option value="set">🔺 Sacred Geometry SET</option>
                     <option value="solitaire">🃏 Cathedral Solitaire</option>
+                    <option value="mahjong">🀄 Sanctuary Mahjong</option>
                 </select>
                 <button type="button" id="btn-close-skipbo" data-arcade-nav="chess" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-stone-400 hover:text-stone-200 border border-white/10 text-xs font-medium transition" title="Exit to 3D Chess Sanctuary" aria-label="Return to Sanctuary">
                     <span class="material-symbols-rounded text-base">church</span>
@@ -2249,6 +2296,7 @@
                     <option value="avalon">⚔️ The Resistance: Avalon</option>
                     <option value="set">🔺 Sacred Geometry SET</option>
                     <option value="solitaire">🃏 Cathedral Solitaire</option>
+                    <option value="mahjong">🀄 Sanctuary Mahjong</option>
                 </select>
                 <button type="button" id="btn-close-phase10" data-arcade-nav="chess" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-stone-400 hover:text-stone-200 border border-white/10 text-xs font-medium transition" title="Exit to 3D Chess Sanctuary" aria-label="Return to Sanctuary">
                     <span class="material-symbols-rounded text-base">church</span>
@@ -2437,6 +2485,7 @@
                     <option value="avalon">⚔️ The Resistance: Avalon</option>
                     <option value="set">🔺 Sacred Geometry SET</option>
                     <option value="solitaire">🃏 Cathedral Solitaire</option>
+                    <option value="mahjong">🀄 Sanctuary Mahjong</option>
                 </select>
                 <button type="button" id="btn-close-uno" data-arcade-nav="chess" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-stone-400 hover:text-stone-200 border border-white/10 text-xs font-medium transition" title="Exit to 3D Chess Sanctuary" aria-label="Return to Sanctuary">
                     <span class="material-symbols-rounded text-base">church</span>
@@ -2608,6 +2657,7 @@
                     <option value="avalon">⚔️ The Resistance: Avalon</option>
                     <option value="set">🔺 Sacred Geometry SET</option>
                     <option value="solitaire">🃏 Cathedral Solitaire</option>
+                    <option value="mahjong">🀄 Sanctuary Mahjong</option>
                 </select>
                 <button type="button" id="btn-close-avalon" data-arcade-nav="chess" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-stone-400 hover:text-stone-200 border border-white/10 text-xs font-medium transition" title="Exit to 3D Chess Sanctuary" aria-label="Return to Sanctuary">
                     <span class="material-symbols-rounded text-base">church</span>
@@ -2786,6 +2836,7 @@
                     <option value="avalon">⚔️ The Resistance: Avalon</option>
                     <option value="set">🔺 Sacred Geometry SET</option>
                     <option value="solitaire">🃏 Cathedral Solitaire</option>
+                    <option value="mahjong">🀄 Sanctuary Mahjong</option>
                 </select>
                 <button type="button" id="btn-close-set" data-arcade-nav="chess" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-stone-400 hover:text-stone-200 border border-white/10 text-xs font-medium transition" title="Exit to 3D Chess Sanctuary" aria-label="Return to Sanctuary">
                     <span class="material-symbols-rounded text-base">church</span>
@@ -2940,6 +2991,7 @@
                     <option value="avalon">⚔️ The Resistance: Avalon</option>
                     <option value="set">🔺 Sacred Geometry SET</option>
                     <option value="solitaire">🃏 Cathedral Solitaire</option>
+                    <option value="mahjong">🀄 Sanctuary Mahjong</option>
                 </select>
                 <button type="button" id="btn-close-solitaire" data-arcade-nav="chess" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-stone-400 hover:text-stone-200 border border-white/10 text-xs font-medium transition" title="Exit to 3D Chess Sanctuary" aria-label="Return to Sanctuary">
                     <span class="material-symbols-rounded text-base">church</span>
@@ -3128,6 +3180,7 @@
                     <option value="avalon">⚔️ The Resistance: Avalon</option>
                     <option value="set">🔺 Sacred Geometry SET</option>
                     <option value="solitaire">🃏 Cathedral Solitaire</option>
+                    <option value="mahjong">🀄 Sanctuary Mahjong</option>
                 </select>
                 <button type="button" id="btn-close-bardice" data-arcade-nav="chess" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-stone-400 hover:text-stone-200 border border-white/10 text-xs font-medium transition" title="Exit to 3D Chess Sanctuary" aria-label="Return to Sanctuary">
                     <span class="material-symbols-rounded text-base">church</span>
@@ -3288,6 +3341,239 @@
                     <span class="material-symbols-rounded text-base sm:text-lg">refresh</span>
                     <span>New Tavern Round</span>
                 </button>
+            </div>
+        </main>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- SANCTUARY MAHJONG THEATER (4-PLAYER TABLETOP & SHANGHAI SOLITAIRE)    -->
+    <!-- ===================================================================== -->
+    <div id="mahjong-modal" class="arcade-theater-shell fixed inset-0 z-50 flex flex-col bg-[#030b08] text-stone-100 hidden pointer-events-auto overflow-hidden select-none">
+        <!-- Top Sanctuary Navigation Bar -->
+        <header class="w-full px-2.5 sm:px-8 py-2 sm:py-3 border-b border-emerald-500/35 bg-black/65 backdrop-blur-md flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
+            <!-- Left: Return to Hub & Branding -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <button type="button" data-arcade-nav="hub" class="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-400/40 text-xs font-semibold tracking-wide transition shadow-sm" title="Return to Sanctuary Arcade Suite Hub">
+                    <span class="material-symbols-rounded text-base" aria-hidden="true">grid_view</span>
+                    <span class="hidden sm:inline">Arcade Hub</span>
+                </button>
+                <select class="arcade-quick-switcher bg-black/60 border border-white/20 hover:border-amber-400/50 rounded-full px-2 sm:px-2.5 py-1.5 text-xs text-stone-200 focus:outline-none transition cursor-pointer" aria-label="Switch Arcade Game">
+                    <option value="" disabled selected>Switch Game...</option>
+                    <option value="hub">🎮 Arcade Suite Hub</option>
+                    <option value="bardice">🎲 Wisconsin Bar Dice</option>
+                    <option value="chess">🏰 Wizard's Chess 3D</option>
+                    <option value="blackjack">♠️ Gothic Blackjack</option>
+                    <option value="poker">🪙 Cathedral Poker</option>
+                    <option value="skipbo">1️⃣ Sacred Skip-Bo</option>
+                    <option value="phase10">📜 Ten Rites (Phase 10)</option>
+                    <option value="uno">🎨 Cardinal Uno</option>
+                    <option value="avalon">⚔️ The Resistance: Avalon</option>
+                    <option value="set">🔺 Sacred Geometry SET</option>
+                    <option value="solitaire">🃏 Cathedral Solitaire</option>
+                    <option value="mahjong">🀄 Sanctuary Mahjong</option>
+                </select>
+                <button type="button" id="btn-close-mahjong" data-arcade-nav="chess" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-stone-400 hover:text-stone-200 border border-white/10 text-xs font-medium transition" title="Exit to 3D Chess Sanctuary" aria-label="Return to Sanctuary">
+                    <span class="material-symbols-rounded text-base" aria-hidden="true">church</span>
+                    <span class="hidden xl:inline">Sanctuary</span>
+                </button>
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-950/90 border border-amber-400/55 flex items-center justify-center text-amber-300 shadow-md">
+                        <span class="material-symbols-rounded text-xl" aria-hidden="true">grid_on</span>
+                    </div>
+                    <div>
+                        <h2 class="font-cathedral text-sm sm:text-base font-bold text-amber-100 tracking-wider">SANCTUARY MAHJONG</h2>
+                        <p class="text-[10px] text-stone-400 hidden md:block">4-Seat Classical / Hong Kong Melds • 144-Tile Shanghai Pyramid</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center: Accessible Mode Tablist, Online Toggle & Seat Selector -->
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Game Variant Tablist (Tabletop vs Shanghai Solitaire) -->
+                <div role="tablist" aria-label="Mahjong game mode" class="flex items-center p-1 rounded-2xl bg-black/60 border border-emerald-400/30 text-xs">
+                    <button type="button" role="tab" id="mahjong-mode-tab-tabletop" aria-selected="true" class="mahjong-mode-tab px-3 py-1 rounded-xl font-bold text-[11px] text-stone-200 transition">4-Player Tabletop</button>
+                    <button type="button" role="tab" id="mahjong-mode-tab-solitaire" aria-selected="false" class="mahjong-mode-tab px-3 py-1 rounded-xl font-bold text-[11px] text-stone-300 transition">Shanghai 144</button>
+                </div>
+
+                <!-- AI vs Live Online Toggle -->
+                <div class="flex items-center p-1 rounded-2xl bg-black/55 border border-white/10 text-xs">
+                    <button type="button" id="mahjong-tab-ai" class="px-2.5 py-1 rounded-xl bg-emerald-500 text-stone-950 font-bold text-[11px] transition">vs AI / Solo</button>
+                    <button type="button" id="mahjong-tab-live" class="px-2.5 py-1 rounded-xl bg-transparent hover:bg-white/10 text-emerald-300 font-bold text-[11px] transition">Live Table</button>
+                </div>
+
+                <div id="mahjong-seats-control-wrap" class="flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-black/55 border border-emerald-400/25 text-xs">
+                    <label for="mahjong-seats-select" class="text-[10px] uppercase font-bold text-stone-400">Winds:</label>
+                    <select id="mahjong-seats-select" class="bg-transparent text-amber-200 font-bold text-xs focus:outline-none cursor-pointer">
+                        <option value="2">2 Winds (E/S)</option>
+                        <option value="3">3 Winds (E/S/W)</option>
+                        <option value="4" selected>4 Winds (Full Table)</option>
+                    </select>
+                </div>
+
+                <div id="mahjong-live-session-info" class="hidden flex items-center gap-1.5 sm:gap-2 px-3 py-1 rounded-2xl bg-emerald-950/70 border border-emerald-400/45 text-xs">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping" aria-hidden="true"></span>
+                    <span id="mahjong-live-code" class="font-mono text-amber-200 font-bold tracking-wider cursor-pointer hover:underline" title="Click to copy room code">MAHJ-XXXX</span>
+                    <button type="button" id="btn-mahjong-copy-link" class="px-2 sm:px-2.5 py-0.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-[10px] flex items-center gap-1 transition shadow-sm">
+                        <span class="material-symbols-rounded text-xs" aria-hidden="true">link</span>
+                        <span>Copy Link</span>
+                    </button>
+                    <button type="button" id="btn-mahjong-copy-code" class="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-emerald-200 border border-emerald-400/30 font-bold text-[10px] flex items-center gap-1 transition">
+                        <span class="material-symbols-rounded text-xs" aria-hidden="true">content_copy</span>
+                        <span>Code</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right: New Game, Fullscreen, Rules, Chat & Close -->
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <button type="button" id="btn-mahjong-new-game" data-arcade-new-game="mahjong" class="p-2 rounded-full hover:bg-white/10 text-emerald-300 transition" title="New Mahjong Deal" aria-label="New Mahjong Deal">
+                    <span class="material-symbols-rounded text-lg" aria-hidden="true">restart_alt</span>
+                </button>
+                <button type="button" id="btn-mahjong-fullscreen" class="p-2 rounded-full hover:bg-white/10 text-stone-300 transition" title="Toggle Fullscreen" aria-label="Toggle Fullscreen">
+                    <span class="material-symbols-rounded text-lg" aria-hidden="true">fullscreen</span>
+                </button>
+                <button type="button" id="btn-mahjong-rules" class="p-2 rounded-full hover:bg-white/10 text-amber-300 transition" title="Mahjong Rules &amp; Hong Kong Fan Guide" aria-label="Mahjong Rules">
+                    <span class="material-symbols-rounded text-lg" aria-hidden="true">menu_book</span>
+                </button>
+                <button type="button" data-arcade-toggle-chat class="p-2 rounded-full hover:bg-white/10 text-sky-300 relative transition" title="Toggle Live Match Chat" aria-label="Toggle Live Match Chat">
+                    <span class="material-symbols-rounded text-lg" aria-hidden="true">chat</span>
+                    <span class="arcade-chat-unread-badge hidden absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 border border-stone-900 shadow" aria-hidden="true"></span>
+                </button>
+                <button type="button" id="btn-close-mahjong-x" data-modal-close class="p-2 rounded-full hover:bg-white/10 text-stone-300 transition" title="Close Sanctuary Mahjong" aria-label="Close Sanctuary Mahjong">
+                    <span class="material-symbols-rounded text-lg" aria-hidden="true">close</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Jade Arena Container -->
+        <main class="arcade-theater-main flex-1 w-full max-w-7xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-4 flex flex-col overflow-y-auto">
+            <!-- ========================================================= -->
+            <!-- TABPANEL 1: 4-PLAYER TABLETOP MAHJONG                     -->
+            <!-- ========================================================= -->
+            <div id="mahjong-panel-tabletop" role="tabpanel" aria-labelledby="mahjong-mode-tab-tabletop" class="flex-1 flex flex-col justify-between">
+                <div class="flex-1 flex flex-col justify-between gap-2.5 sm:gap-3.5">
+                    <!-- Seats & Wall Telemetry Bar -->
+                    <div class="p-2.5 sm:p-3.5 rounded-2xl bg-emerald-950/55 border border-emerald-500/35 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
+                        <div id="mahjong-seats-track" class="arcade-seat-strip flex-1 flex flex-wrap items-center gap-2 min-w-0">
+                            <!-- Populated dynamically with East/South/West/North wind seats -->
+                        </div>
+                        <div class="flex items-center gap-4 font-mono shrink-0">
+                            <div>
+                                <span class="text-[10px] uppercase font-bold text-stone-400">Wall:</span>
+                                <span id="mahjong-wall-count" class="font-bold text-amber-300 ml-1">83 tiles</span>
+                            </div>
+                            <div>
+                                <span class="text-[10px] uppercase font-bold text-stone-400">Round:</span>
+                                <span id="mahjong-round-badge" class="font-bold text-emerald-300 ml-1">East R1</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Central Imperial Jade Table -->
+                    <div class="arcade-felt-board rounded-3xl p-3.5 sm:p-6 border-2 border-emerald-500/45 felt-mahjong flex-1 flex flex-col justify-between gap-3.5">
+                        <!-- Opponent Melds & Discard River -->
+                        <div class="space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span id="mahjong-turn-indicator" class="px-3 py-1 rounded-full bg-black/55 border border-amber-400/40 text-amber-100 font-semibold">East Wind • Select a tile to discard</span>
+                                <span class="text-[11px] text-stone-300 hidden sm:inline">4 Melds (Chow/Pung/Kong) + 1 Pair or 7 Pairs to Declare Mahjong!</span>
+                            </div>
+                            <div id="mahjong-discard-river" class="mahjong-scroll-region min-h-[5.25rem] max-h-36 p-2.5 rounded-2xl bg-black/45 border border-white/10 flex flex-wrap items-center gap-1.5">
+                                <!-- Central discard river tiles -->
+                            </div>
+                        </div>
+
+                        <!-- Interactive Claim Window Callout Bar (Hidden unless eligible claim) -->
+                        <div id="mahjong-claim-bar" class="hidden p-3 rounded-2xl bg-amber-950/85 border-2 border-amber-400 flex flex-wrap items-center justify-between gap-2 shadow-2xl">
+                            <div id="mahjong-claim-prompt" class="text-xs sm:text-sm font-cathedral font-bold text-amber-100 min-w-0">
+                                Claim available on last discard!
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button type="button" id="mahjong-btn-claim-ron" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-cathedral font-extrabold text-xs">🀄 RON MAHJONG!</button>
+                                <button type="button" id="mahjong-btn-claim-kong" class="px-3 py-1.5 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-bold text-xs">槓 Kong</button>
+                                <button type="button" id="mahjong-btn-claim-pung" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs">碰 Pung</button>
+                                <button type="button" id="mahjong-btn-claim-chow" class="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-stone-950 font-bold text-xs">吃 Chow</button>
+                                <button type="button" id="mahjong-btn-claim-pass" class="px-3 py-1.5 rounded-xl bg-stone-700 hover:bg-stone-600 text-stone-100 font-bold text-xs">Pass</button>
+                            </div>
+                        </div>
+
+                        <!-- Status Banner -->
+                        <div id="mahjong-status-banner" class="p-2.5 sm:p-3 rounded-2xl bg-black/65 border border-emerald-400/40 text-center text-xs sm:text-sm font-cathedral font-bold text-amber-100 tracking-wide">
+                            Welcome to Sanctuary Mahjong — select a tile in your rack to discard, or claim Pung/Chow/Mahjong!
+                        </div>
+
+                        <!-- Local Player Exposed Melds + Concealed Rack -->
+                        <div class="space-y-2">
+                            <div id="mahjong-local-melds" class="flex flex-wrap items-center gap-2 min-h-[1.5rem]">
+                                <!-- Exposed melds for local seat -->
+                            </div>
+                            <div id="mahjong-player-rack" class="p-2.5 sm:p-3.5 rounded-2xl bg-black/55 border border-amber-400/35 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+                                <!-- Local player's concealed ivory tiles -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tabletop Action Dock -->
+                    <div class="arcade-action-dock grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 shrink-0">
+                        <button type="button" id="mahjong-btn-discard" class="py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-cathedral font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition disabled:opacity-40">
+                            <span class="material-symbols-rounded text-base" aria-hidden="true">south_east</span>
+                            <span>Discard Selected</span>
+                        </button>
+                        <button type="button" id="mahjong-btn-tsumo" class="py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-cathedral font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition disabled:opacity-35">
+                            <span class="material-symbols-rounded text-base" aria-hidden="true">emoji_events</span>
+                            <span>Declare Mahjong!</span>
+                        </button>
+                        <button type="button" id="mahjong-btn-ankang" class="py-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition disabled:opacity-35">
+                            <span class="material-symbols-rounded text-base" aria-hidden="true">layers</span>
+                            <span>Concealed Kong</span>
+                        </button>
+                        <button type="button" id="mahjong-btn-next-hand" class="py-3 rounded-2xl bg-purple-700 hover:bg-purple-600 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition">
+                            <span class="material-symbols-rounded text-base" aria-hidden="true">refresh</span>
+                            <span>Deal Next Hand</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- TABPANEL 2: 144-TILE SHANGHAI SOLITAIRE                   -->
+            <!-- ========================================================= -->
+            <div id="mahjong-panel-solitaire" role="tabpanel" aria-labelledby="mahjong-mode-tab-solitaire" hidden class="flex-1 flex flex-col justify-between">
+                <div class="flex-1 flex flex-col justify-between gap-2.5 sm:gap-3.5">
+                    <!-- Shanghai Telemetry Strip -->
+                    <div class="p-2.5 sm:p-3.5 rounded-2xl bg-emerald-950/55 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+                        <div>Remaining: <span id="shanghai-remaining-count" class="text-amber-300 font-bold">144</span> / 144</div>
+                        <div>Open Pairs: <span id="shanghai-open-pairs" class="text-emerald-300 font-bold">0</span></div>
+                        <div>Score: <span id="shanghai-score" class="text-sky-300 font-bold">0</span></div>
+                        <div id="shanghai-status-text" class="font-sans font-semibold text-amber-100">Match any two uncovered free tiles (open on Left or Right)!</div>
+                    </div>
+
+                    <!-- 5-Layer 144-Tile Sanctuary Turtle Pyramid -->
+                    <div class="arcade-felt-board rounded-3xl p-3 sm:p-5 border-2 border-emerald-500/45 felt-mahjong flex-1 flex items-center justify-center overflow-x-auto">
+                        <div id="shanghai-pyramid-board" class="relative w-[760px] h-[470px] shrink-0 mx-auto">
+                            <!-- 144 positioned 3D ivory tiles -->
+                        </div>
+                    </div>
+
+                    <!-- Shanghai Controls Dock -->
+                    <div class="arcade-action-dock grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 shrink-0">
+                        <button type="button" id="shanghai-btn-hint" class="py-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition">
+                            <span class="material-symbols-rounded text-base" aria-hidden="true">lightbulb</span>
+                            <span>Highlight Pair</span>
+                        </button>
+                        <button type="button" id="shanghai-btn-shuffle" class="py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition">
+                            <span class="material-symbols-rounded text-base" aria-hidden="true">shuffle</span>
+                            <span>Shuffle Remaining</span>
+                        </button>
+                        <button type="button" id="shanghai-btn-undo" class="py-3 rounded-2xl bg-stone-700 hover:bg-stone-600 text-stone-100 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition">
+                            <span class="material-symbols-rounded text-base" aria-hidden="true">undo</span>
+                            <span>Undo Pair</span>
+                        </button>
+                        <button type="button" id="shanghai-btn-new" class="py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-stone-950 font-cathedral font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition">
+                            <span class="material-symbols-rounded text-base" aria-hidden="true">refresh</span>
+                            <span>New 144 Pyramid</span>
+                        </button>
+                    </div>
+                </div>
             </div>
         </main>
     </div>

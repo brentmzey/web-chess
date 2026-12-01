@@ -1242,6 +1242,195 @@ export class MultiGameService {
   }
 
   // ==========================================================================
+  // 8C. SANCTUARY MAHJONG OBSERVABILITY & OPERATIONS (tbl_mahj_*)
+  // ==========================================================================
+
+  public createMahjongSession(sessionCode: string,
+                              mode: 'tabletop' | 'solitaire' = 'tabletop',
+                              doNotDelete: boolean = false): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_mahj_sessions
+             (id, session_code, mode, status, round_number, wall_remaining, do_not_delete, created_at, updated_at)
+             VALUES (?, ?, ?, 'playing', 1, 83, ?, ?, ?)`
+          )
+          .run(id, sessionCode, mode, doNotDelete ? 1 : 0, now, now);
+
+        logger.info(`[SERVER_SIDE] [MAHJ_TRACE] Created Sanctuary Mahjong session ${sessionCode} (${mode}, ${id})`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_MAHJ_CREATE_SESSION',
+          message: `Failed to create Sanctuary Mahjong session: ${String(err)}`,
+          data: { game: 'mahjong', sessionCode, mode, doNotDelete },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public registerMahjongSeat(sessionId: string,
+                             seatNumber: number,
+                             playerId: string,
+                             playerName: string,
+                             seatWind: string = 'East',
+                             isBot: boolean = false): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT OR REPLACE INTO tbl_mahj_seats
+             (id, session_id, seat_number, player_id, player_name, seat_wind, is_bot, score, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1000, ?, ?)`
+          )
+          .run(id, sessionId, seatNumber, playerId, playerName, seatWind, isBot ? 1 : 0, now, now);
+
+        logger.info(`[SERVER_SIDE] [MAHJ_TRACE] Seat ${seatNumber} (${seatWind}) registered for Mahjong ${sessionId}: ${playerName}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_MAHJ_REGISTER_SEAT',
+          message: `Failed to register Sanctuary Mahjong seat: ${String(err)}`,
+          data: { game: 'mahjong', sessionId, seatNumber, playerId, playerName, seatWind, isBot },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public recordMahjongMove(sessionId: string,
+                           moveSeq: number,
+                           playerId: string,
+                           actionType: string,
+                           tileJson: string): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_mahj_moves
+             (id, session_id, move_seq, player_id, action_type, tile_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionId, moveSeq, playerId, actionType, tileJson, now);
+
+        logger.info(`[SERVER_SIDE] [MAHJ_TRACE] Move #${moveSeq} (${actionType}) recorded for Mahjong ${sessionId}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_MAHJ_RECORD_MOVE',
+          message: `Failed to record Sanctuary Mahjong move: ${String(err)}`,
+          data: { game: 'mahjong', sessionId, moveSeq, playerId, actionType },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public recordMahjongEvent(sessionId: string,
+                            eventSeq: number,
+                            eventType: string,
+                            payloadJson: string): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_mahj_events
+             (id, session_id, event_seq, event_type, payload_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionId, eventSeq, eventType, payloadJson, now);
+
+        logger.info(`[SERVER_SIDE] [MAHJ_TRACE] Event #${eventSeq} (${eventType}) recorded for Mahjong ${sessionId}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_MAHJ_RECORD_EVENT',
+          message: `Failed to record Sanctuary Mahjong event: ${String(err)}`,
+          data: { game: 'mahjong', sessionId, eventSeq, eventType },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public archiveMahjongSnapshot(sessionCode: string,
+                                mode: 'tabletop' | 'solitaire',
+                                winnerName: string,
+                                totalFan: number,
+                                doNotDelete: boolean,
+                                payloadJson: string): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT OR REPLACE INTO tbl_archived_mahj_snapshots
+             (id, txt_session_code, txt_mode, txt_winner_name, int_total_fan, bln_do_not_delete, json_snapshot_payload, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionCode, mode, winnerName, totalFan, doNotDelete ? 1 : 0, payloadJson, now);
+
+        logger.info(`[SERVER_SIDE] [MAHJ_TRACE] Archived snapshot for ${sessionCode} into tbl_archived_mahj_snapshots`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_MAHJ_ARCHIVE_SNAPSHOT',
+          message: `Failed to archive Sanctuary Mahjong snapshot: ${String(err)}`,
+          data: { game: 'mahjong', sessionCode, mode, winnerName, totalFan, doNotDelete },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public migrateMahjongSnapshotsToHistory(): Result<number, DatabaseError> {
+    return tryCatch(
+      () => {
+        const migratedCount = this.db.transaction(() => {
+          const insertStmt = this.db.prepare(
+            `INSERT INTO tbl_archived_mahj_snapshots_history
+             (id, txt_session_code, txt_mode, txt_winner_name, int_total_fan, bln_do_not_delete, json_snapshot_payload, created_at)
+             SELECT id, txt_session_code, txt_mode, txt_winner_name, int_total_fan, bln_do_not_delete, json_snapshot_payload, created_at
+             FROM tbl_archived_mahj_snapshots`
+          );
+          const deleteStmt = this.db.prepare(`DELETE FROM tbl_archived_mahj_snapshots`);
+
+          const result = insertStmt.run();
+          deleteStmt.run();
+          return result.changes;
+        })();
+
+        logger.info(`[SERVER_SIDE] [MAHJ_TRACE] Migrated ${migratedCount} snapshots to tbl_archived_mahj_snapshots_history`);
+        return migratedCount;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_MAHJ_MIGRATE_HISTORY',
+          message: `Failed to migrate Sanctuary Mahjong snapshots to history: ${String(err)}`,
+          data: { game: 'mahjong' },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  // ==========================================================================
   // 9. UNIVERSAL MULTI-GAME STALE SESSION PRUNER (3+ DAYS OLD & do_not_delete = 0)
   // ==========================================================================
 
@@ -1265,7 +1454,8 @@ export class MultiGameService {
           skipbo: [],
           set: [],
           solitaire: [],
-          bardice: []
+          bardice: [],
+          mahjong: []
         };
 
         const tableConfigs = [
@@ -1331,6 +1521,13 @@ export class MultiGameService {
             snapshotSql: `INSERT OR REPLACE INTO tbl_archived_bar_snapshots
               (id, txt_session_code, txt_loser_name, int_total_rounds, bln_do_not_delete, json_snapshot_payload, created_at)
               VALUES (?, ?, 'stale_pruned', 1, 0, ?, ?)`
+          },
+          {
+            game: 'mahjong',
+            sessionTable: 'tbl_mahj_sessions',
+            snapshotSql: `INSERT OR REPLACE INTO tbl_archived_mahj_snapshots
+              (id, txt_session_code, txt_mode, txt_winner_name, int_total_fan, bln_do_not_delete, json_snapshot_payload, created_at)
+              VALUES (?, ?, 'tabletop', 'stale_pruned', 0, 0, ?, ?)`
           }
         ] as const;
 

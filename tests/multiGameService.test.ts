@@ -280,7 +280,34 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     expect(histCount.count).toBe(2);
   });
 
-  it('prunes all stale 3+ day old sessions across all 9 arcade DB tables while strictly preserving do_not_delete = 1 and fresh games', () => {
+  it('manages Sanctuary Mahjong sessions, wind seats, moves, events, snapshots, and history partitions', () => {
+    const db = initDb();
+    const service = new MultiGameService(db);
+
+    const mahjRes = service.createMahjongSession('MAHJ-EAST', 'tabletop', false);
+    expect(mahjRes.isSuccess()).toBe(true);
+    const sessionId = mahjRes.getOrThrow();
+
+    expect(service.registerMahjongSeat(sessionId, 1, 'usr_p1', 'Alice', 'East', false).isSuccess()).toBe(true);
+    expect(service.registerMahjongSeat(sessionId, 2, 'bot_p2', 'Mei Bot', 'South', true).isSuccess()).toBe(true);
+
+    expect(service.recordMahjongMove(sessionId, 1, 'usr_p1', 'discard', '{"suit":"dots","value":5}').isSuccess()).toBe(true);
+    expect(service.recordMahjongEvent(sessionId, 1, 'mahjong_declared', '{"winner":"usr_p1","fan":5}').isSuccess()).toBe(true);
+
+    expect(service.archiveMahjongSnapshot('MAHJ-EAST', 'tabletop', 'Alice', 5, true, '{"fan":5}').isSuccess()).toBe(true);
+    expect(service.archiveMahjongSnapshot('MAHJ-SOLO', 'solitaire', 'Alice', 0, false, '{"cleared":144}').isSuccess()).toBe(true);
+
+    const migrateRes = service.migrateMahjongSnapshotsToHistory();
+    expect(migrateRes.isSuccess()).toBe(true);
+    expect(migrateRes.getOrThrow()).toBe(2);
+
+    const histCount = db.query('SELECT COUNT(*) as count FROM tbl_archived_mahj_snapshots_history').get() as {
+      count: number;
+    };
+    expect(histCount.count).toBe(2);
+  });
+
+  it('prunes all stale 3+ day old sessions across all 10 arcade DB tables while strictly preserving do_not_delete = 1 and fresh games', () => {
     const db = initDb();
     const service = new MultiGameService(db);
     const now = Date.now();
@@ -290,6 +317,8 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     // Create 1 stale unpinned, 1 stale pinned (do_not_delete=true), and 1 fresh unpinned for each game
     service.createBarDiceSession('BAR-STALE', false);
     service.createBarDiceSession('BAR-PINNED', true);
+    service.createMahjongSession('MAHJ-STALE', 'tabletop', false);
+    service.createMahjongSession('MAHJ-PINNED', 'tabletop', true);
     service.createBlackjackSession('BJK-STALE', 10, 500, false);
     service.createBlackjackSession('BJK-PINNED', 10, 500, true);
     service.createBlackjackSession('BJK-FRESH', 10, 500, false);
@@ -309,6 +338,7 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     // Backdate the STALE and PINNED sessions to 4 days ago, and FRESH to 1 day ago
     const tables = [
       'tbl_bar_sessions',
+      'tbl_mahj_sessions',
       'tbl_bjk_sessions',
       'tbl_res_sessions',
       'tbl_uno_sessions',
@@ -327,9 +357,10 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     expect(pruneRes.isSuccess()).toBe(true);
     const report = pruneRes.getOrThrow();
 
-    // Exactly 9 stale unpinned sessions (1 per game) should be pruned
-    expect(report.totalPruned).toBe(9);
+    // Exactly 10 stale unpinned sessions (1 per game) should be pruned
+    expect(report.totalPruned).toBe(10);
     expect(report.prunedByGame.bardice).toEqual(['BAR-STALE']);
+    expect(report.prunedByGame.mahjong).toEqual(['MAHJ-STALE']);
     expect(report.prunedByGame.blackjack).toEqual(['BJK-STALE']);
     expect(report.prunedByGame.avalon).toEqual(['AVALON-STALE']);
     expect(report.prunedByGame.uno).toEqual(['UNO-STALE']);
@@ -552,6 +583,14 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     expect(service.recordBarDiceEvent('invalid-bar', 1, 'evt', '{}').isFailure()).toBe(true);
     expect(service.archiveBarDiceSnapshot('BAR-FAIL', 'Loser', 2, false, '{}').isFailure()).toBe(true);
     expect(service.migrateBarDiceSnapshotsToHistory().isFailure()).toBe(true);
+
+    // 12C. Sanctuary Mahjong failure
+    expect(service.createMahjongSession('MAHJ-FAIL').isFailure()).toBe(true);
+    expect(service.registerMahjongSeat('invalid-mahj', 1, 'usr_1', 'Scholar').isFailure()).toBe(true);
+    expect(service.recordMahjongMove('invalid-mahj', 1, 'usr_1', 'discard', '{}').isFailure()).toBe(true);
+    expect(service.recordMahjongEvent('invalid-mahj', 1, 'evt', '{}').isFailure()).toBe(true);
+    expect(service.archiveMahjongSnapshot('MAHJ-FAIL', 'tabletop', 'Winner', 3, false, '{}').isFailure()).toBe(true);
+    expect(service.migrateMahjongSnapshotsToHistory().isFailure()).toBe(true);
 
     // 13. Pruner failure
     const pruneRes = service.pruneAllStaleArcadeGames(3);

@@ -12,6 +12,7 @@ export type ArcadeGameType =
   | 'skipbo'
   | 'set'
   | 'solitaire'
+  | 'mahjong'
   | ArcadeGameEnum;
 
 export interface ArcadeGameMetadata {
@@ -147,6 +148,18 @@ export const ARCADE_GAMES: Record<string, ArcadeGameMetadata> = {
     badgeText: 'Live & Playable',
     isAvailable: true,
     phaseNumber: 9
+  },
+  [ArcadeGameEnum.Mahjong]: {
+    id: ArcadeGameEnum.Mahjong,
+    title: 'Sanctuary Mahjong',
+    tagline: '4-player Classical/Hong Kong Tabletop Mahjong (vs AI & Live) + 144-tile Shanghai Pyramid Solitaire.',
+    codePrefix: GameCodePrefixEnum.Mahjong,
+    minPlayers: 2,
+    maxPlayers: 4,
+    icon: 'grid_on',
+    badgeText: 'Dual Mode • Live & Playable',
+    isAvailable: true,
+    phaseNumber: 10
   }
 };
 
@@ -172,6 +185,7 @@ export function detectGameFromSessionCode(code: string): ArcadeGameType {
   if (normalized.startsWith(GameCodePrefixEnum.SkipBo)) return ArcadeGameEnum.SkipBo;
   if (normalized.startsWith(GameCodePrefixEnum.Set)) return ArcadeGameEnum.Set;
   if (normalized.startsWith(GameCodePrefixEnum.Solitaire)) return ArcadeGameEnum.Solitaire;
+  if (normalized.startsWith(GameCodePrefixEnum.Mahjong)) return ArcadeGameEnum.Mahjong;
 
   // Default fallback for legacy or custom session codes
   return ArcadeGameEnum.Chess;

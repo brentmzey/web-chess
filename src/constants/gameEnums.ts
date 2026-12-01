@@ -59,7 +59,8 @@ export enum ArcadeGameEnum {
   Poker = 'poker',
   SkipBo = 'skipbo',
   Set = 'set',
-  Solitaire = 'solitaire'
+  Solitaire = 'solitaire',
+  Mahjong = 'mahjong'
 }
 
 export enum GameCodePrefixEnum {
@@ -72,7 +73,8 @@ export enum GameCodePrefixEnum {
   Poker = 'POKER-',
   SkipBo = 'SKIP-',
   Set = 'SET-',
-  Solitaire = 'SOL-'
+  Solitaire = 'SOL-',
+  Mahjong = 'MAHJ-'
 }
 
 export enum AIModelEnum {
@@ -450,6 +452,13 @@ export const REAL_LIFE_GAME_CAPACITIES: Record<ArcadeGameEnum, GameCapacityConfi
     maxPlayers: 1,
     standardTableSeats: 1,
     description: '1 Player (Klondike Solitaire) + Unlimited Live Spectators'
+  },
+  [ArcadeGameEnum.Mahjong]: {
+    game: ArcadeGameEnum.Mahjong,
+    minPlayers: 2,
+    maxPlayers: 4,
+    standardTableSeats: 4,
+    description: '2 to 4 Players (Classical / Hong Kong Tabletop Mahjong) + 144-Tile Shanghai Solitaire Mode'
   }
 };
 
@@ -503,6 +512,52 @@ export enum BarDiceActionEnum {
 }
 
 // ============================================================================
+// SANCTUARY MAHJONG (4-PLAYER TABLETOP & SHANGHAI SOLITAIRE) ENUMS
+// ============================================================================
+
+export enum MahjongModeEnum {
+  Tabletop = 'tabletop',
+  Solitaire = 'solitaire'
+}
+
+export enum MahjongSuitEnum {
+  Dots = 'dots',
+  Bamboo = 'bamboo',
+  Characters = 'characters',
+  Winds = 'winds',
+  Dragons = 'dragons',
+  Flowers = 'flowers',
+  Seasons = 'seasons'
+}
+
+export enum MahjongStageEnum {
+  Discard = 'discard',
+  ClaimWindow = 'claim-window',
+  Mahjong = 'mahjong',
+  WallDraw = 'wall-draw'
+}
+
+export enum MahjongMeldTypeEnum {
+  Chow = 'chow',
+  Pung = 'pung',
+  Kong = 'kong'
+}
+
+export enum MahjongClaimActionEnum {
+  Mahjong = 'mahjong',
+  Kong = 'kong',
+  Pung = 'pung',
+  Chow = 'chow',
+  Pass = 'pass'
+}
+
+export enum MahjongSolitaireStageEnum {
+  Playing = 'playing',
+  Won = 'won',
+  Stalled = 'stalled'
+}
+
+// ============================================================================
 // SYSTEM CONTROLS & CONFIGURATION ENUMS
 // ============================================================================
 
@@ -541,7 +596,8 @@ export enum ConfigCategoryEnum {
   PartyDeduction = 'party-deduction',
   FiniteGeometry = 'finite-geometry',
   ClassicPatience = 'classic-patience',
-  TavernDice = 'tavern-dice'
+  TavernDice = 'tavern-dice',
+  TileStrategy = 'tile-strategy'
 }
 
 export enum ConfigValTypeEnum {

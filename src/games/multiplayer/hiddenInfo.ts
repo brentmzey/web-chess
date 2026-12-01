@@ -260,5 +260,10 @@ export const HIDDEN_INFO_POLICIES: Readonly<Record<string, HiddenInfoPolicy>> = 
     privateSeatFields: [],
     hiddenStatePaths: ['single.shoe', 'multi.shoe'],
     faceDownPaths: ['single.dealerHand', 'multi.dealerHand']
+  }),
+  mahjong: playerListPolicy({
+    privateFields: ['hand'],
+    hiddenStateArrays: ['wall'],
+    revealAllWhen: state => state.stage === 'mahjong' || state.stage === 'wall-draw'
   })
 };

@@ -167,5 +167,21 @@ export const ARCADE_GAME_RULES: Readonly<Record<string, GameRuleInfo>> = Object.
     ],
     officialUrl: 'https://en.wikipedia.org/wiki/Klondike_(solitaire)',
     urlLabel: 'Official Klondike Solitaire Rules (Wikipedia)'
+  },
+  mahjong: {
+    id: 'mahjong',
+    title: 'Sanctuary Mahjong',
+    realLifeName: 'Classical / Hong Kong Mahjong & Shanghai Tile Solitaire',
+    objective: 'Complete a 14-tile winning hand of 4 Melds + 1 Pair (or Seven Pairs) in 4-Player Tabletop mode, or clear all 72 free tile pairs in 144-Tile Shanghai Solitaire.',
+    summary: 'Dual-mode ivory-and-jade tile theater featuring 4-seat East/South/West/North Tabletop Mahjong (vs AI & Live Online) plus 144-tile 5-layer Shanghai Turtle Solitaire.',
+    keyRules: [
+      '4-Player Tabletop Mode (136 Tiles): Dots (1–9), Bamboo (1–9), Characters (1–9), Four Winds (E/S/W/N), and Three Dragons (Red/Green/White), 4 copies each.',
+      'Each seat holds 13 concealed tiles; on your turn draw a 14th tile from the Wall (or declare Self-Drawn Mahjong / Concealed Kong) and discard 1 tile into the central river.',
+      'Claiming Discards: Any player may claim a discard to win (Ron — highest priority), Pung (3-of-a-kind), or Exposed Kong (4-of-a-kind); the next player in turn order may claim a Chow (3-tile suited sequence).',
+      'Winning Hands & Hong Kong Fan: Complete 4 Melds (Chows/Pungs/Kongs) + 1 Pair (Eyes) or 7 Distinct Pairs, earning Fan bonuses for Self-Draw, Concealed Hand, Dragon/Wind Pungs, All Pungs, and Half/Full Flush.',
+      'Shanghai Solitaire Mode (144 Tiles): Match uncovered tiles open on their left or right edge across 5 pyramid layers (any Flower matches any Flower; any Season matches any Season).'
+    ],
+    officialUrl: 'https://en.wikipedia.org/wiki/Mahjong',
+    urlLabel: 'Official Mahjong Rules & Scoring Guide (Wikipedia)'
   }
 });

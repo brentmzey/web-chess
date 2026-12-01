@@ -25,10 +25,19 @@ export default defineConfig({
         warn(warning);
       },
       output: {
-        manualChunks: {
-          three: ['three'],
-          chess: ['chess.js'],
-          vendor: ['zod', 'tslog', 'dayjs', 'gsap']
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) return 'three';
+          if (id.includes('node_modules/chess.js')) return 'chess';
+          if (
+            id.includes('node_modules/zod') ||
+            id.includes('node_modules/tslog') ||
+            id.includes('node_modules/dayjs') ||
+            id.includes('node_modules/gsap')
+          ) {
+            return 'vendor';
+          }
+          if (id.includes('/src/games/')) return 'arcade';
+          return undefined;
         }
       }
     }

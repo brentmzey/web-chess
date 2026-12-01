@@ -34,7 +34,14 @@ export const ARCADE_INTENT_SCHEMAS = {
   bar_shake: empty,
   bar_toggle_hold: z.object({ dieIndex: z.number().int().min(0).max(4) }),
   bar_auto_farm: empty,
-  bar_bank: empty
+  bar_bank: empty,
+  mahj_discard: z.object({ tileId: z.string().min(1).max(64) }),
+  mahj_tsumo: empty,
+  mahj_concealed_kong: empty,
+  mahj_claim: z.object({
+    action: z.enum(['mahjong', 'kong', 'pung', 'chow', 'pass']),
+    chowTileIds: z.tuple([z.string().min(1).max(64), z.string().min(1).max(64)]).optional()
+  })
 } as const;
 
 export type ArcadeIntentType = keyof typeof ARCADE_INTENT_SCHEMAS;

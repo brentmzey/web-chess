@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with `RC#` Release Candidates (`X.Y.Z-rc.N`).
 Every general feature change or application behavior update is consolidated under the active `RC#` entry until `main` is pushed to remote, which triggers a production **Build & Release**.
 
+## [1.5.0-rc.17] - 2026-11-30
+### Added
+- **Dual-Mode Sanctuary Mahjong — `#11` in the Sanctuary Arcade Hub (`MAHJ-`, 2–4 Wind Seats + 144-Tile Shanghai Solitaire)**:
+  - Codified dual-mode architecture and Classical / Hong Kong rules in [`docs/MAHJONG_SPEC.md`](./docs/MAHJONG_SPEC.md): 136-tile Tabletop set (Characters `萬`, Dots `筒`, Bamboo `索`, Four Winds `東南西北`, Three Dragons `中發白`) plus 8 bonus Flowers/Seasons (`梅蘭竹菊`, `春夏秋冬`) for 144-tile Shanghai Solitaire.
+  - **4-Player Classical / Hong Kong Tabletop Engine (`src/games/mahjong/mahjongTiles.ts`, `src/games/mahjong/mahjongEngine.ts`)**: pure functional 2–4 seat Wind table (`TableSeatManager` integration), recursive 4-melds + 1-pair & Seven Pairs (`七對子`) hand evaluator with Hong Kong Fan (`番`) scoring (Pure Full Flush, Half Flush, All Honors, All Pungs, Concealed Hand, Self-Draw Tsumo, Dragon & Seat/Round Wind Pungs), Concealed Kong + replacement draw, priority-ordered Discard Claim Window (`Mahjong` Ron > `Kong`/`Pung` > next-seat `Chow`, or `Pass`), Wall Exhaustion Draw (`wall-draw`), and tile-efficiency AI (`stepBotTurn`).
+  - **144-Tile 5-Layer Shanghai Solitaire Engine (`src/games/mahjong/mahjongSolitaireEngine.ts`)**: classic 5-tier Turtle pyramid (`86 + 36 + 16 + 4 + 2 = 144` coordinates), top-down reverse-peeled solvable board generator, free-edge & vertical-cover rules, Flower/Season wild family matching, Hint pair highlighter, Undo stack, and Shuffle Remaining recovery.
+  - **Live Multiplayer Hidden-Info & Guest Intents (`src/games/multiplayer/hiddenInfo.ts`, `src/validation/arcadeIntents.ts`, `src/games/multiplayer/arcadeIntentHandlers.ts`)**: `HIDDEN_INFO_POLICIES.mahjong` redacts opponent concealed `hand` arrays (`HIDDEN_MAHJONG_TILE`) and compacts `wall` as `{ hiddenCount: N }` until round end (`mahjong` / `wall-draw`); Zod-validated guest intents (`mahj_discard`, `mahj_tsumo`, `mahj_concealed_kong`, `mahj_claim`); GSAP v3.15+ river discard, callout banner, and Shanghai tile tap animations (`src/games/mahjong/mahjongAnimator.ts`).
+  - **End-to-End Persistence & Jade Theater UI**: Hungarian SQLite & PocketBase tables (`tbl_mahj_sessions`, `tbl_mahj_seats`, `tbl_mahj_moves`, `tbl_mahj_events`, `tbl_archived_mahj_snapshots`, `tbl_archived_mahj_snapshots_history`, `idx_mahj_cleanup_composite`), `pb_hooks/sanctuary_maintenance.js` 3-day stale cleanup, `MultiGameService` (`'mahjong'`), accessible keyboard-roving dual-mode tablist (`#mahjong-modal`), `#11` Arcade Hub placement (`int_sort_order: 11`), and `arcade` manual Rollup chunk in `vite.config.ts` keeping every bundle chunk well under 500 kB.
+
 ## [1.5.0-rc.16] - 2026-11-30
 ### Added
 - **Wisconsin Bar Dice ("Aces") — `#1` at the Top of the Sanctuary Arcade Hub (`BAR-`, 2–8 Patrons)**:

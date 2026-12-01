@@ -221,6 +221,27 @@ export const DEFAULT_ARCADE_GAME_CONFIGS: readonly ArcadeGameConfigInput[] = Obj
     txt_badge_color: BadgeColorEnum.Emerald,
     txt_theme_color: 'amber',
     json_layout_config: { icon: 'style', feltClass: 'felt-solitaire' }
+  },
+  {
+    txt_game_key: ArcadeGameEnum.Mahjong,
+    txt_title: ARCADE_GAME_RULES.mahjong.title,
+    txt_real_life_name: ARCADE_GAME_RULES.mahjong.realLifeName,
+    txt_prefix: GameCodePrefixEnum.Mahjong,
+    txt_category: ConfigCategoryEnum.TileStrategy,
+    txt_summary: ARCADE_GAME_RULES.mahjong.summary,
+    txt_objective: ARCADE_GAME_RULES.mahjong.objective,
+    json_key_rules: ARCADE_GAME_RULES.mahjong.keyRules,
+    txt_official_url: ARCADE_GAME_RULES.mahjong.officialUrl,
+    txt_url_label: ARCADE_GAME_RULES.mahjong.urlLabel,
+    int_min_players: 2,
+    int_max_players: 4,
+    int_sort_order: 11,
+    bln_is_active: true,
+    bln_is_maintenance: false,
+    txt_badge_text: 'Dual Mode • Live & AI',
+    txt_badge_color: BadgeColorEnum.Emerald,
+    txt_theme_color: 'emerald',
+    json_layout_config: { icon: 'grid_on', feltClass: 'felt-mahjong' }
   }
 ]);
 

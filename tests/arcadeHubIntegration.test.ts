@@ -354,8 +354,8 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
     expect(suspendCalled).toBe(true);
   });
 
-  it('validates comprehensive real-life game rules repository for all 10 arcade games', () => {
-    const requiredKeys = ['bardice', 'chess', 'blackjack', 'poker', 'skipbo', 'phase10', 'uno', 'avalon', 'set', 'solitaire'];
+  it('validates comprehensive real-life game rules repository for all 11 arcade games', () => {
+    const requiredKeys = ['bardice', 'chess', 'blackjack', 'poker', 'skipbo', 'phase10', 'uno', 'avalon', 'set', 'solitaire', 'mahjong'];
     expect(Object.keys(ARCADE_GAME_RULES).sort()).toEqual(requiredKeys.sort());
 
     for (const key of requiredKeys) {
@@ -548,6 +548,7 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
         { game: 'Avalon', code: 'AVALON-TEST' },
         { game: 'SET', code: 'SET-TEST' },
         { game: 'Solitaire', code: 'SOL-TEST' },
+        { game: 'Mahjong', code: 'MAHJ-TEST' },
         { game: 'Chess', code: 'SANCT-TEST' }
       ];
 
@@ -579,7 +580,8 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
       'uno-modal': new MockElement(),
       'avalon-modal': new MockElement(),
       'set-modal': new MockElement(),
-      'solitaire-modal': new MockElement()
+      'solitaire-modal': new MockElement(),
+      'mahjong-modal': new MockElement()
     };
     Object.values(modals).forEach(m => m.classList.add('hidden'));
 
@@ -601,7 +603,8 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
         { name: 'Uno', show: () => ui.showUno(), hide: () => ui.hideUno(), isVis: () => ui.isUnoVisible(), el: modals['uno-modal']! },
         { name: 'Avalon', show: () => ui.showAvalon(), hide: () => ui.hideAvalon(), isVis: () => ui.isAvalonVisible(), el: modals['avalon-modal']! },
         { name: 'Set', show: () => ui.showSet(), hide: () => ui.hideSet(), isVis: () => ui.isSetVisible(), el: modals['set-modal']! },
-        { name: 'Solitaire', show: () => ui.showSolitaire(), hide: () => ui.hideSolitaire(), isVis: () => ui.isSolitaireVisible(), el: modals['solitaire-modal']! }
+        { name: 'Solitaire', show: () => ui.showSolitaire(), hide: () => ui.hideSolitaire(), isVis: () => ui.isSolitaireVisible(), el: modals['solitaire-modal']! },
+        { name: 'Mahjong', show: () => ui.showMahjong(), hide: () => ui.hideMahjong(), isVis: () => ui.isMahjongVisible(), el: modals['mahjong-modal']! }
       ];
 
       for (const g of games) {
@@ -703,7 +706,7 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
     const main = readFileSync(resolve(__dirname, '../src/main.ts'), 'utf8');
     const resetTargets: Record<string, string> = {
       bardice: 'bardice-seats-select', bjk: 'bjk-seats-select', poker: 'poker-seats-select', skipbo: 'skipbo-seats-select', phase10: 'phase10-seats-select',
-      uno: 'uno-seats-select', avalon: 'avalon-seats-select', set: 'set-seats-select', solitaire: 'solitaire-btn-new'
+      uno: 'uno-seats-select', avalon: 'avalon-seats-select', set: 'set-seats-select', solitaire: 'solitaire-btn-new', mahjong: 'mahjong-seats-select'
     };
     Object.entries(resetTargets).forEach(([game, target]) => {
       expect(html).toContain(`id="btn-${game}-new-game" data-arcade-new-game="${game}"`);
@@ -711,11 +714,14 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
       expect(main).toContain(`${game}: () => domById`);
     });
 
-    // Confirm Wisconsin Bar Dice appears FIRST at the top of #arcade-hub-games-grid before Wizard's Chess 3D
+    // Confirm Wisconsin Bar Dice appears FIRST (#1) and Sanctuary Mahjong appears LAST (#11) in #arcade-hub-games-grid
     const hubGridIdx = html.indexOf('id="arcade-hub-games-grid"');
     const barDiceHubIdx = html.indexOf('data-game-ai="bardice"', hubGridIdx);
     const chessHubIdx = html.indexOf('data-game-ai="chess"', hubGridIdx);
+    const solitaireHubIdx = html.indexOf('data-game-ai="solitaire"', hubGridIdx);
+    const mahjongHubIdx = html.indexOf('data-game-ai="mahjong"', hubGridIdx);
     expect(barDiceHubIdx).toBeGreaterThan(hubGridIdx);
     expect(barDiceHubIdx).toBeLessThan(chessHubIdx);
+    expect(mahjongHubIdx).toBeGreaterThan(solitaireHubIdx);
   });
 });

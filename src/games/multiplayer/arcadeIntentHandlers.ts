@@ -1,5 +1,5 @@
 import { failure, fromNullable, success, type Option, type Result } from '../../utils/fp';
-import { PokerActionEnum, SkipBoSourcePileEnum } from '../../constants/gameEnums';
+import { MahjongClaimActionEnum, PokerActionEnum, SkipBoSourcePileEnum } from '../../constants/gameEnums';
 import type { SeatOwners } from './liveSeats';
 import type { BlackjackMultiSeatEngine } from '../blackjack/blackjackMultiSeatEngine';
 import type { CathedralPokerEngine } from '../poker/pokerEngine';
@@ -9,6 +9,7 @@ import type { CardinalUnoEngine } from '../uno/unoEngine';
 import type { AvalonEngine } from '../avalon/avalonEngine';
 import type { SetEngine } from '../set/setEngine';
 import type { WisconsinBarDiceEngine } from '../bardice/barDiceEngine';
+import type { SanctuaryMahjongEngine } from '../mahjong/mahjongEngine';
 import {
   parseArcadeIntent,
   type ArcadeIntent,
@@ -29,6 +30,7 @@ export interface ArcadeIntentEngines {
   readonly avalon: () => AvalonEngine;
   readonly set: () => SetEngine;
   readonly bardice: () => WisconsinBarDiceEngine;
+  readonly mahjong: () => SanctuaryMahjongEngine;
   readonly ensureBjkBettingStage: () => void;
   readonly castAvalonBotQuestCards: () => void;
 }
@@ -102,7 +104,18 @@ export const createArcadeIntentHandlers = (e: ArcadeIntentEngines): ArcadeIntent
     e.bardice().autoFarmBestDice().isSuccess(),
   bar_bank: (_p, seat) =>
     playerTurnIs(e.bardice().state.players, e.bardice().state.currentTurnIndex, seat) &&
-    e.bardice().bankHand().isSuccess()
+    e.bardice().bankHand().isSuccess(),
+  mahj_discard: (p, seat) =>
+    playerTurnIs(e.mahjong().state.players, e.mahjong().state.currentTurnIndex, seat) &&
+    e.mahjong().discardTile(seat, p.tileId).isSuccess(),
+  mahj_tsumo: (_p, seat) =>
+    playerTurnIs(e.mahjong().state.players, e.mahjong().state.currentTurnIndex, seat) &&
+    e.mahjong().declareSelfDrawMahjong(seat).isSuccess(),
+  mahj_concealed_kong: (_p, seat) =>
+    playerTurnIs(e.mahjong().state.players, e.mahjong().state.currentTurnIndex, seat) &&
+    e.mahjong().declareConcealedKong(seat).isSuccess(),
+  mahj_claim: (p, seat) =>
+    e.mahjong().respondToClaimWindow(seat, p.action as MahjongClaimActionEnum, p.chowTileIds).isSuccess()
 });
 
 /**

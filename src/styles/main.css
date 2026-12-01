@@ -445,3 +445,96 @@ canvas:active {
   content-visibility: auto;
   contain-intrinsic-size: auto none auto 28px;
 }
+
+/* ==========================================================================
+   SANCTUARY MAHJONG — IMPERIAL JADE FELT, 3D IVORY TILES & ACCESSIBLE TABS
+   ========================================================================== */
+.felt-mahjong {
+  background:
+    radial-gradient(circle at 50% 35%, rgba(16, 185, 129, 0.24) 0%, rgba(6, 78, 59, 0.92) 62%, rgba(2, 44, 34, 0.98) 100%);
+  box-shadow:
+    inset 0 2px 24px rgba(0, 0, 0, 0.65),
+    0 18px 42px rgba(0, 0, 0, 0.55);
+}
+
+.mahjong-mode-tab {
+  position: relative;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+}
+
+.mahjong-mode-tab[aria-selected="true"] {
+  color: #fde68a;
+}
+
+.mahjong-mode-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.5rem 0;
+  border-block-end: 3px solid #fbbf24;
+}
+
+.mahjong-tile-ui {
+  min-inline-size: clamp(2.55rem, 4.4vw, 3.35rem);
+  min-block-size: clamp(3.45rem, 6vw, 4.45rem);
+  background: linear-gradient(180deg, #fffdf7 0%, #f5ebd6 78%, #e2d0ad 100%);
+  border: 1.5px solid #d6bfa0;
+  border-bottom: 5px solid #047857;
+  border-radius: 0.65rem;
+  color: #1c1917;
+  box-shadow:
+    0 5px 12px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.mahjong-tile-ui:hover:not(:disabled) {
+  transform: translateY(-4px);
+  border-color: #f59e0b;
+}
+
+.mahjong-tile-ui[aria-pressed="true"],
+.mahjong-tile-ui.is-selected {
+  transform: translateY(-7px);
+  border-color: #fbbf24;
+  box-shadow:
+    0 0 0 2px #fbbf24,
+    0 10px 18px rgba(0, 0, 0, 0.55);
+}
+
+.mahjong-tile-ui.is-hint {
+  box-shadow:
+    0 0 0 3px #38bdf8,
+    0 0 18px rgba(56, 189, 248, 0.75);
+}
+
+.mahjong-tile-back {
+  min-inline-size: clamp(1.65rem, 2.8vw, 2.2rem);
+  min-block-size: clamp(2.35rem, 4vw, 3.05rem);
+  background: linear-gradient(160deg, #065f46 0%, #064e3b 65%, #022c22 100%);
+  border: 1.5px solid rgba(110, 231, 183, 0.45);
+  border-bottom: 4px solid #d97706;
+  border-radius: 0.5rem;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+
+.mahjong-tile-ui:focus-visible,
+.mahjong-mode-tab:focus-visible {
+  outline: 3px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+.mahjong-scroll-region {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+@media (pointer: coarse) {
+  .mahjong-tile-ui,
+  .mahjong-mode-tab {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+}
+

@@ -792,6 +792,98 @@ CREATE INDEX IF NOT EXISTS idx_hist_snap_bar_code ON tbl_archived_bar_snapshots_
 CREATE INDEX IF NOT EXISTS idx_hist_snap_bar_created ON tbl_archived_bar_snapshots_history (created_at);
 
 -- ============================================================================
+-- 8C. SANCTUARY MAHJONG TABLES (4-PLAYER TABLETOP & SHANGHAI SOLITAIRE)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS tbl_mahj_sessions (
+    id TEXT PRIMARY KEY,
+    session_code TEXT NOT NULL UNIQUE,
+    mode TEXT NOT NULL DEFAULT 'tabletop' CHECK (mode IN ('tabletop', 'solitaire')),
+    status TEXT NOT NULL DEFAULT 'playing',
+    round_number INTEGER NOT NULL DEFAULT 1,
+    wall_remaining INTEGER NOT NULL DEFAULT 83,
+    winner_name TEXT,
+    do_not_delete INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_mahj_session_code ON tbl_mahj_sessions (session_code);
+CREATE INDEX IF NOT EXISTS idx_mahj_status ON tbl_mahj_sessions (status);
+CREATE INDEX IF NOT EXISTS idx_mahj_do_not_delete ON tbl_mahj_sessions (do_not_delete);
+CREATE INDEX IF NOT EXISTS idx_mahj_updated_at ON tbl_mahj_sessions (updated_at);
+
+CREATE TABLE IF NOT EXISTS tbl_mahj_seats (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    seat_number INTEGER NOT NULL,
+    player_id TEXT NOT NULL,
+    player_name TEXT NOT NULL,
+    seat_wind TEXT NOT NULL DEFAULT 'East',
+    is_bot INTEGER NOT NULL DEFAULT 0,
+    score INTEGER NOT NULL DEFAULT 1000,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES tbl_mahj_sessions (id) ON DELETE CASCADE,
+    UNIQUE (session_id, seat_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mahj_seats_session ON tbl_mahj_seats (session_id);
+
+CREATE TABLE IF NOT EXISTS tbl_mahj_moves (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    move_seq INTEGER NOT NULL,
+    player_id TEXT NOT NULL,
+    action_type TEXT NOT NULL,
+    tile_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES tbl_mahj_sessions (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_mahj_moves_session ON tbl_mahj_moves (session_id);
+
+CREATE TABLE IF NOT EXISTS tbl_mahj_events (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    event_seq INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES tbl_mahj_sessions (id) ON DELETE CASCADE,
+    UNIQUE (session_id, event_seq)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mahj_events_session ON tbl_mahj_events (session_id);
+
+CREATE TABLE IF NOT EXISTS tbl_archived_mahj_snapshots (
+    id TEXT PRIMARY KEY,
+    txt_session_code TEXT NOT NULL UNIQUE,
+    txt_mode TEXT NOT NULL DEFAULT 'tabletop',
+    txt_winner_name TEXT,
+    int_total_fan INTEGER NOT NULL DEFAULT 0,
+    bln_do_not_delete INTEGER NOT NULL DEFAULT 0,
+    json_snapshot_payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_snap_mahj_code ON tbl_archived_mahj_snapshots (txt_session_code);
+CREATE INDEX IF NOT EXISTS idx_snap_mahj_created ON tbl_archived_mahj_snapshots (created_at);
+
+CREATE TABLE IF NOT EXISTS tbl_archived_mahj_snapshots_history (
+    id TEXT PRIMARY KEY,
+    txt_session_code TEXT NOT NULL,
+    txt_mode TEXT NOT NULL DEFAULT 'tabletop',
+    txt_winner_name TEXT,
+    int_total_fan INTEGER NOT NULL DEFAULT 0,
+    bln_do_not_delete INTEGER NOT NULL DEFAULT 0,
+    json_snapshot_payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_hist_snap_mahj_code ON tbl_archived_mahj_snapshots_history (txt_session_code);
+CREATE INDEX IF NOT EXISTS idx_hist_snap_mahj_created ON tbl_archived_mahj_snapshots_history (created_at);
+
+-- ============================================================================
 -- 9. COMPOSITE CLEANUP & ARCHIVAL INDEXES FOR ALL LIVE ARCADE GAMES
 -- Optimizes semi-daily 3+ day stale session queries: (do_not_delete, updated_at, status)
 -- ============================================================================
@@ -804,3 +896,4 @@ CREATE INDEX IF NOT EXISTS idx_skp_cleanup_composite ON tbl_skp_sessions (do_not
 CREATE INDEX IF NOT EXISTS idx_set_cleanup_composite ON tbl_set_sessions (do_not_delete, updated_at, status);
 CREATE INDEX IF NOT EXISTS idx_sol_cleanup_composite ON tbl_sol_sessions (do_not_delete, updated_at, status);
 CREATE INDEX IF NOT EXISTS idx_bar_cleanup_composite ON tbl_bar_sessions (do_not_delete, updated_at, status);
+CREATE INDEX IF NOT EXISTS idx_mahj_cleanup_composite ON tbl_mahj_sessions (do_not_delete, updated_at, status);
