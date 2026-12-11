@@ -120,6 +120,9 @@ When operating in this repository, agents must adhere to the following without e
 
 Hard-won lessons from earlier sessions. Read them before working on live tables, releases or tooling, and add new ones here, never in a tool-specific file.
 
+### Cross-Agent Handoff & Periodic Checkpoints
+* **Always leave a clean pickup trail**: On any multi-step task (and periodically before hitting context/token/quota limits), record current status in a short gitignored or committed handoff section (or commit completed self-contained milestones early) stating: (1) what is already implemented and verified, (2) what is in progress with exact file paths, and (3) the next concrete commands/checks remaining (including live PocketHost migrations, hook deploys, and production bundle verification). Never leave half-finished schema or deploy state undocumented.
+
 ### Release & commit routine
 * **Order for schema or hook changes**: `bun run pb:migrate` → `bun run pb:deploy-hooks` → `bun run pb:cleanup` (proves the hook runs on the live server) → commit → push. Pushing `main` deploys production on Netlify within about a minute.
 * **Commits**: author `Brent Zey <brentmzey4795@gmail.com>`, **no** `Co-Authored-By` or AI trailers, and `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE` set off-hours in `America/Chicago` (Rule 14). Each new timestamp must be later than the previous commit's, so check `git log -1 --format=%ad` first.

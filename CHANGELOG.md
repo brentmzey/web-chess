@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with `RC#` Release Candidates (`X.Y.Z-rc.N`).
 Every general feature change or application behavior update is consolidated under the active `RC#` entry until `main` is pushed to remote, which triggers a production **Build & Release**.
 
+## [1.5.0-rc.22] - 2026-12-10
+### Changed
+- **Database Storage, Indexing, Query Speed & Robustness Audit (`src/server/db/`, `src/server/pocketbase/`)**:
+  - **SQLite boot schema parity & PRAGMAs (`src/server/db/database.ts`, `tests/schema.test.ts`)**: `SanctuaryDatabase` now applies both `schema.sql` and `multiGameSchema.sql` on boot (previously only `schema.sql` was loaded outside tests, leaving `tbl_<game>_*` tables absent on real server boots) and configures `PRAGMA busy_timeout = 5000`, `PRAGMA temp_store = MEMORY`, and `PRAGMA cache_size = -16000` for write concurrency and hot-read speed.
+  - **Eliminated redundant SQLite & PocketBase indices (`src/server/db/schema.sql`, `src/server/db/multiGameSchema.sql`, `src/server/pocketbase/multiGameSchema.json`)**: Dropped redundant explicit `UNIQUE` and single-column `do_not_delete`/`updated`/`status` indices that duplicated inline `UNIQUE` constraints or leftmost prefixes of the composite `(do_not_delete, updated_at, status)` cleanup indices across all 13 game families; added `ix_game_sessions_cleanup` and `ix_tbl_arch_cleanup` in SQLite.
+  - **Eliminated PocketBase maintenance full-table scans (`src/server/pocketbase/multiGameSchema.json`)**: Added `idx_arcade_events_participant` on `tbl_arcade_events(participant_id)` and `idx_arcade_players_created` on `tbl_arcade_players(created)` so `pruneIdleArcadePlayers` runs via B-tree probes instead of up to 200 full-table scans per maintenance cycle. Migrated live to PocketHost (`58` collections applied, `0` errors) and verified via `bun run pb:cleanup` (`40ms`, `Success: true`).
+  - **Pruner robustness & bounded concurrency (`src/server/pocketbase/pruner.ts`, `tests/pruner.test.ts`)**: Fixed legacy client-side snapshot history rotation to exclude pinned (`bln_do_not_delete = true`) snapshots and preserve `bln_do_not_delete` on copied records; replaced serial N+1 loops with bounded concurrent chunks (`processInConcurrentChunks`) tuned to stay safely beneath PocketHost's 15-req/IP concurrent cap.
+  - **Cross-agent handoff protocol (`AGENTS.md`)**: Documented periodic checkpointing and clean pickup trails under `Shared Working Notes (Claude + AGY)` so any agent or human can seamlessly resume multi-step work.
+
 ## [1.5.0-rc.21] - 2026-12-10
 ### Fixed
 - **PocketHost Hook Deployment Actually Uses the Native `pockethost` v5 CLI (`scripts/pb-deploy-hooks.ts`)**:

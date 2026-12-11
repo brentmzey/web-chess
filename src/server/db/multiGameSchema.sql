@@ -18,10 +18,9 @@ CREATE TABLE IF NOT EXISTS tbl_bjk_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_bjk_session_code ON tbl_bjk_sessions (session_code);
+-- idx_bjk_session_code/do_not_delete/updated_at dropped: session_code is already UNIQUE (implicit
+-- index), and do_not_delete/updated_at are a redundant prefix of idx_bjk_cleanup_composite below.
 CREATE INDEX IF NOT EXISTS idx_bjk_status ON tbl_bjk_sessions (status);
-CREATE INDEX IF NOT EXISTS idx_bjk_do_not_delete ON tbl_bjk_sessions (do_not_delete);
-CREATE INDEX IF NOT EXISTS idx_bjk_updated_at ON tbl_bjk_sessions (updated_at);
 
 CREATE TABLE IF NOT EXISTS tbl_bjk_hands (
     id TEXT PRIMARY KEY,
@@ -126,10 +125,9 @@ CREATE TABLE IF NOT EXISTS tbl_res_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_res_session_code ON tbl_res_sessions (session_code);
+-- idx_res_session_code/do_not_delete/updated_at dropped: session_code is already UNIQUE (implicit
+-- index), and do_not_delete/updated_at are a redundant prefix of idx_res_cleanup_composite below.
 CREATE INDEX IF NOT EXISTS idx_res_status ON tbl_res_sessions (status);
-CREATE INDEX IF NOT EXISTS idx_res_do_not_delete ON tbl_res_sessions (do_not_delete);
-CREATE INDEX IF NOT EXISTS idx_res_updated_at ON tbl_res_sessions (updated_at);
 
 CREATE TABLE IF NOT EXISTS tbl_res_missions (
     id TEXT PRIMARY KEY,
@@ -217,8 +215,8 @@ CREATE TABLE IF NOT EXISTS tbl_uno_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_uno_session_code ON tbl_uno_sessions (session_code);
-CREATE INDEX IF NOT EXISTS idx_uno_do_not_delete ON tbl_uno_sessions (do_not_delete);
+-- idx_uno_session_code/do_not_delete dropped: session_code is already UNIQUE (implicit index), and
+-- do_not_delete is a redundant prefix of idx_uno_cleanup_composite below.
 
 CREATE TABLE IF NOT EXISTS tbl_uno_seats (
     id TEXT PRIMARY KEY,
@@ -286,8 +284,8 @@ CREATE TABLE IF NOT EXISTS tbl_p10_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_p10_session_code ON tbl_p10_sessions (session_code);
-CREATE INDEX IF NOT EXISTS idx_p10_do_not_delete ON tbl_p10_sessions (do_not_delete);
+-- idx_p10_session_code/do_not_delete dropped: session_code is already UNIQUE (implicit index), and
+-- do_not_delete is a redundant prefix of idx_p10_cleanup_composite below.
 
 CREATE TABLE IF NOT EXISTS tbl_p10_seats (
     id TEXT PRIMARY KEY,
@@ -360,9 +358,9 @@ CREATE TABLE IF NOT EXISTS tbl_pok_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_pok_session_code ON tbl_pok_sessions (session_code);
+-- idx_pok_session_code/do_not_delete dropped: session_code is already UNIQUE (implicit index), and
+-- do_not_delete is a redundant prefix of idx_pok_cleanup_composite below.
 CREATE INDEX IF NOT EXISTS idx_pok_status ON tbl_pok_sessions (status);
-CREATE INDEX IF NOT EXISTS idx_pok_do_not_delete ON tbl_pok_sessions (do_not_delete);
 
 CREATE TABLE IF NOT EXISTS tbl_pok_seats (
     id TEXT PRIMARY KEY,
@@ -448,8 +446,8 @@ CREATE TABLE IF NOT EXISTS tbl_skp_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_skp_session_code ON tbl_skp_sessions (session_code);
-CREATE INDEX IF NOT EXISTS idx_skp_do_not_delete ON tbl_skp_sessions (do_not_delete);
+-- idx_skp_session_code/do_not_delete dropped: session_code is already UNIQUE (implicit index), and
+-- do_not_delete is a redundant prefix of idx_skp_cleanup_composite below.
 
 CREATE TABLE IF NOT EXISTS tbl_skp_seats (
     id TEXT PRIMARY KEY,
@@ -530,10 +528,9 @@ CREATE TABLE IF NOT EXISTS tbl_set_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_set_session_code ON tbl_set_sessions (session_code);
+-- idx_set_session_code/do_not_delete/updated_at dropped: session_code is already UNIQUE (implicit
+-- index), and do_not_delete/updated_at are a redundant prefix of idx_set_cleanup_composite below.
 CREATE INDEX IF NOT EXISTS idx_set_status ON tbl_set_sessions (status);
-CREATE INDEX IF NOT EXISTS idx_set_do_not_delete ON tbl_set_sessions (do_not_delete);
-CREATE INDEX IF NOT EXISTS idx_set_updated_at ON tbl_set_sessions (updated_at);
 
 CREATE TABLE IF NOT EXISTS tbl_set_seats (
     id TEXT PRIMARY KEY,
@@ -625,10 +622,9 @@ CREATE TABLE IF NOT EXISTS tbl_sol_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_sol_session_code ON tbl_sol_sessions (session_code);
+-- idx_sol_session_code/do_not_delete/updated_at dropped: session_code is already UNIQUE (implicit
+-- index), and do_not_delete/updated_at are a redundant prefix of idx_sol_cleanup_composite below.
 CREATE INDEX IF NOT EXISTS idx_sol_status ON tbl_sol_sessions (status);
-CREATE INDEX IF NOT EXISTS idx_sol_do_not_delete ON tbl_sol_sessions (do_not_delete);
-CREATE INDEX IF NOT EXISTS idx_sol_updated_at ON tbl_sol_sessions (updated_at);
 
 CREATE TABLE IF NOT EXISTS tbl_sol_seats (
     id TEXT PRIMARY KEY,
@@ -716,10 +712,9 @@ CREATE TABLE IF NOT EXISTS tbl_bar_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_bar_session_code ON tbl_bar_sessions (session_code);
+-- idx_bar_session_code/do_not_delete/updated_at dropped: session_code is already UNIQUE (implicit
+-- index), and do_not_delete/updated_at are a redundant prefix of idx_bar_cleanup_composite below.
 CREATE INDEX IF NOT EXISTS idx_bar_status ON tbl_bar_sessions (status);
-CREATE INDEX IF NOT EXISTS idx_bar_do_not_delete ON tbl_bar_sessions (do_not_delete);
-CREATE INDEX IF NOT EXISTS idx_bar_updated_at ON tbl_bar_sessions (updated_at);
 
 CREATE TABLE IF NOT EXISTS tbl_bar_seats (
     id TEXT PRIMARY KEY,
@@ -807,10 +802,9 @@ CREATE TABLE IF NOT EXISTS tbl_mahj_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_mahj_session_code ON tbl_mahj_sessions (session_code);
+-- idx_mahj_session_code/do_not_delete/updated_at dropped: session_code is already UNIQUE (implicit
+-- index), and do_not_delete/updated_at are a redundant prefix of idx_mahj_cleanup_composite below.
 CREATE INDEX IF NOT EXISTS idx_mahj_status ON tbl_mahj_sessions (status);
-CREATE INDEX IF NOT EXISTS idx_mahj_do_not_delete ON tbl_mahj_sessions (do_not_delete);
-CREATE INDEX IF NOT EXISTS idx_mahj_updated_at ON tbl_mahj_sessions (updated_at);
 
 CREATE TABLE IF NOT EXISTS tbl_mahj_seats (
     id TEXT PRIMARY KEY,
@@ -898,10 +892,9 @@ CREATE TABLE IF NOT EXISTS tbl_chk_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_chk_session_code ON tbl_chk_sessions (session_code);
+-- idx_chk_session_code/do_not_delete/updated_at dropped: session_code is already UNIQUE (implicit
+-- index), and do_not_delete/updated_at are a redundant prefix of idx_chk_cleanup_composite below.
 CREATE INDEX IF NOT EXISTS idx_chk_status ON tbl_chk_sessions (status);
-CREATE INDEX IF NOT EXISTS idx_chk_do_not_delete ON tbl_chk_sessions (do_not_delete);
-CREATE INDEX IF NOT EXISTS idx_chk_updated_at ON tbl_chk_sessions (updated_at);
 
 CREATE TABLE IF NOT EXISTS tbl_chk_seats (
     id TEXT PRIMARY KEY,
@@ -991,10 +984,9 @@ CREATE TABLE IF NOT EXISTS tbl_lcr_sessions (
     updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_lcr_session_code ON tbl_lcr_sessions (session_code);
+-- idx_lcr_session_code/do_not_delete/updated_at dropped: session_code is already UNIQUE (implicit
+-- index), and do_not_delete/updated_at are a redundant prefix of idx_lcr_cleanup_composite below.
 CREATE INDEX IF NOT EXISTS idx_lcr_status ON tbl_lcr_sessions (status);
-CREATE INDEX IF NOT EXISTS idx_lcr_do_not_delete ON tbl_lcr_sessions (do_not_delete);
-CREATE INDEX IF NOT EXISTS idx_lcr_updated_at ON tbl_lcr_sessions (updated_at);
 
 CREATE TABLE IF NOT EXISTS tbl_lcr_seats (
     id TEXT PRIMARY KEY,

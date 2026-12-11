@@ -24,9 +24,6 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_bjk_session_code` ON `tbl_bjk_sessions` (`session_code`)",
-        "CREATE INDEX `idx_bjk_status` ON `tbl_bjk_sessions` (`status`)",
-        "CREATE INDEX `idx_bjk_do_not_delete` ON `tbl_bjk_sessions` (`do_not_delete`)",
-        "CREATE INDEX `idx_bjk_updated` ON `tbl_bjk_sessions` (`updated`)",
         "CREATE INDEX `idx_bjk_cleanup_composite` ON `tbl_bjk_sessions` (`do_not_delete`, `updated`, `status`)"
       ]
     },
@@ -148,9 +145,6 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_res_session_code` ON `tbl_res_sessions` (`session_code`)",
-        "CREATE INDEX `idx_res_status` ON `tbl_res_sessions` (`status`)",
-        "CREATE INDEX `idx_res_do_not_delete` ON `tbl_res_sessions` (`do_not_delete`)",
-        "CREATE INDEX `idx_res_updated` ON `tbl_res_sessions` (`updated`)",
         "CREATE INDEX `idx_res_cleanup_composite` ON `tbl_res_sessions` (`do_not_delete`, `updated`, `status`)"
       ]
     },
@@ -246,9 +240,6 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_uno_session_code` ON `tbl_uno_sessions` (`session_code`)",
-        "CREATE INDEX `idx_uno_status` ON `tbl_uno_sessions` (`status`)",
-        "CREATE INDEX `idx_uno_do_not_delete` ON `tbl_uno_sessions` (`do_not_delete`)",
-        "CREATE INDEX `idx_uno_updated` ON `tbl_uno_sessions` (`updated`)",
         "CREATE INDEX `idx_uno_cleanup_composite` ON `tbl_uno_sessions` (`do_not_delete`, `updated`, `status`)"
       ]
     },
@@ -316,9 +307,6 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_p10_session_code` ON `tbl_p10_sessions` (`session_code`)",
-        "CREATE INDEX `idx_p10_status` ON `tbl_p10_sessions` (`status`)",
-        "CREATE INDEX `idx_p10_do_not_delete` ON `tbl_p10_sessions` (`do_not_delete`)",
-        "CREATE INDEX `idx_p10_updated` ON `tbl_p10_sessions` (`updated`)",
         "CREATE INDEX `idx_p10_cleanup_composite` ON `tbl_p10_sessions` (`do_not_delete`, `updated`, `status`)"
       ]
     },
@@ -385,9 +373,6 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_pok_session_code` ON `tbl_pok_sessions` (`session_code`)",
-        "CREATE INDEX `idx_pok_status` ON `tbl_pok_sessions` (`status`)",
-        "CREATE INDEX `idx_pok_do_not_delete` ON `tbl_pok_sessions` (`do_not_delete`)",
-        "CREATE INDEX `idx_pok_updated` ON `tbl_pok_sessions` (`updated`)",
         "CREATE INDEX `idx_pok_cleanup_composite` ON `tbl_pok_sessions` (`do_not_delete`, `updated`, `status`)"
       ]
     },
@@ -456,8 +441,6 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_skp_session_code` ON `tbl_skp_sessions` (`session_code`)",
-        "CREATE INDEX `idx_skp_do_not_delete` ON `tbl_skp_sessions` (`do_not_delete`)",
-        "CREATE INDEX `idx_skp_updated` ON `tbl_skp_sessions` (`updated`)",
         "CREATE INDEX `idx_skp_cleanup_composite` ON `tbl_skp_sessions` (`do_not_delete`, `updated`, `status`)"
       ]
     },
@@ -524,9 +507,6 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_set_session_code` ON `tbl_set_sessions` (`session_code`)",
-        "CREATE INDEX `idx_set_status` ON `tbl_set_sessions` (`status`)",
-        "CREATE INDEX `idx_set_do_not_delete` ON `tbl_set_sessions` (`do_not_delete`)",
-        "CREATE INDEX `idx_set_updated` ON `tbl_set_sessions` (`updated`)",
         "CREATE INDEX `idx_set_cleanup_composite` ON `tbl_set_sessions` (`do_not_delete`, `updated`, `status`)"
       ]
     },
@@ -598,9 +578,6 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_sol_session_code` ON `tbl_sol_sessions` (`session_code`)",
-        "CREATE INDEX `idx_sol_status` ON `tbl_sol_sessions` (`status`)",
-        "CREATE INDEX `idx_sol_do_not_delete` ON `tbl_sol_sessions` (`do_not_delete`)",
-        "CREATE INDEX `idx_sol_updated` ON `tbl_sol_sessions` (`updated`)",
         "CREATE INDEX `idx_sol_cleanup_composite` ON `tbl_sol_sessions` (`do_not_delete`, `updated`, `status`)"
       ]
     },
@@ -671,9 +648,6 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_bar_session_code` ON `tbl_bar_sessions` (`session_code`)",
-        "CREATE INDEX `idx_bar_status` ON `tbl_bar_sessions` (`status`)",
-        "CREATE INDEX `idx_bar_do_not_delete` ON `tbl_bar_sessions` (`do_not_delete`)",
-        "CREATE INDEX `idx_bar_updated` ON `tbl_bar_sessions` (`updated`)",
         "CREATE INDEX `idx_bar_cleanup_composite` ON `tbl_bar_sessions` (`do_not_delete`, `updated`, `status`)"
       ]
     },
@@ -742,9 +716,6 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_mahj_session_code` ON `tbl_mahj_sessions` (`session_code`)",
-        "CREATE INDEX `idx_mahj_status` ON `tbl_mahj_sessions` (`status`)",
-        "CREATE INDEX `idx_mahj_do_not_delete` ON `tbl_mahj_sessions` (`do_not_delete`)",
-        "CREATE INDEX `idx_mahj_updated` ON `tbl_mahj_sessions` (`updated`)",
         "CREATE INDEX `idx_mahj_cleanup_composite` ON `tbl_mahj_sessions` (`do_not_delete`, `updated`, `status`)"
       ]
     },
@@ -979,6 +950,7 @@
         "CREATE INDEX `idx_arcade_events_table_seq` ON `tbl_arcade_events` (`table`, `event_seq`)",
         "CREATE INDEX `idx_arcade_events_session_seq` ON `tbl_arcade_events` (`session_code`, `event_seq`)",
         "CREATE INDEX `idx_arcade_events_session_type` ON `tbl_arcade_events` (`session_code`, `event_type`)",
+        "CREATE INDEX `idx_arcade_events_participant` ON `tbl_arcade_events` (`participant_id`)",
         "CREATE INDEX `idx_arcade_events_cleanup_composite` ON `tbl_arcade_events` (`do_not_delete`, `updated`, `event_type`)"
       ]
     },
@@ -1003,6 +975,7 @@
         { "name": "updated", "type": "autodate", "onCreate": true, "onUpdate": true }
       ],
       "indexes": [
+        "CREATE INDEX `idx_arcade_players_created` ON `tbl_arcade_players` (`created`)",
         "CREATE INDEX `idx_arcade_players_updated` ON `tbl_arcade_players` (`updated`)"
       ]
     },

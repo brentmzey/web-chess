@@ -207,46 +207,41 @@ CREATE TABLE IF NOT EXISTS tbl_chat_messages (
 -- ============================================================================
 
 -- Game Sessions Indices
-CREATE UNIQUE INDEX IF NOT EXISTS uq_game_sessions_code ON game_sessions(session_code);
+-- session_code is already UNIQUE (implicit unique index); composite cleanup index covers
+-- (do_not_delete, updated_at, status) for stale-session pruning.
 CREATE INDEX IF NOT EXISTS ix_game_sessions_status ON game_sessions(status);
 CREATE INDEX IF NOT EXISTS ix_game_sessions_updated ON game_sessions(updated_at DESC);
-CREATE INDEX IF NOT EXISTS ix_game_sessions_do_not_delete ON game_sessions(do_not_delete);
+CREATE INDEX IF NOT EXISTS ix_game_sessions_cleanup ON game_sessions(do_not_delete, updated_at, status);
 
 -- Session Participants Indices & Partial Unique Constraints
 CREATE INDEX IF NOT EXISTS ix_session_participants_session ON session_participants(session_id);
 CREATE INDEX IF NOT EXISTS ix_session_participants_user ON session_participants(user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_session_participants_active_role ON session_participants(session_id, role) WHERE role IN ('white', 'black');
 
--- Session Tokens Indices
-CREATE UNIQUE INDEX IF NOT EXISTS uq_session_tokens_hash ON session_tokens(token_hash);
+-- Session Tokens Indices (token_hash is already UNIQUE via inline constraint)
 CREATE INDEX IF NOT EXISTS ix_session_tokens_participant ON session_tokens(participant_id);
 CREATE INDEX IF NOT EXISTS ix_session_tokens_expires ON session_tokens(expires_at);
 
--- Game Moves Indices
-CREATE UNIQUE INDEX IF NOT EXISTS uq_game_moves_session_ply ON game_moves(session_id, ply);
-CREATE INDEX IF NOT EXISTS ix_game_moves_session ON game_moves(session_id);
+-- Game Moves Indices ((session_id, ply) is already UNIQUE via inline constraint, which also covers session_id lookups)
 CREATE INDEX IF NOT EXISTS ix_game_moves_participant ON game_moves(participant_id);
 
--- Session Events Indices (Optimized for SSE Last-Event-ID replay)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_session_events_session_seq ON session_events(session_id, event_seq);
+-- Session Events Indices ((session_id, event_seq) is already UNIQUE via inline constraint)
 CREATE INDEX IF NOT EXISTS ix_session_events_session_type ON session_events(session_id, event_type);
 CREATE INDEX IF NOT EXISTS ix_session_events_created ON session_events(created_at);
 
--- Audit Cleanup Logs Indices
-CREATE UNIQUE INDEX IF NOT EXISTS uq_tbl_audit_trace ON tbl_audit_cleanup_logs(txt_trace_id);
+-- Audit Cleanup Logs Indices (txt_trace_id is already UNIQUE via inline constraint)
 CREATE INDEX IF NOT EXISTS ix_tbl_audit_created ON tbl_audit_cleanup_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS ix_tbl_audit_source ON tbl_audit_cleanup_logs(txt_trigger_source);
 
--- Partitioned Audit History Indices
-CREATE UNIQUE INDEX IF NOT EXISTS uq_tbl_audit_hist_trace ON tbl_audit_cleanup_logs_history(txt_trace_id);
+-- Partitioned Audit History Indices (txt_trace_id is already UNIQUE via inline constraint)
 CREATE INDEX IF NOT EXISTS ix_tbl_audit_hist_created ON tbl_audit_cleanup_logs_history(created_at DESC);
 CREATE INDEX IF NOT EXISTS ix_tbl_audit_hist_source ON tbl_audit_cleanup_logs_history(txt_trigger_source);
 
--- Archived Game Snapshots Indices (Fast lookup and recovery)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_tbl_arch_code ON tbl_archived_game_snapshots(txt_session_code);
+-- Archived Game Snapshots Indices (txt_session_code is already UNIQUE via inline constraint)
 CREATE INDEX IF NOT EXISTS ix_tbl_arch_white ON tbl_archived_game_snapshots(txt_white_player);
 CREATE INDEX IF NOT EXISTS ix_tbl_arch_black ON tbl_archived_game_snapshots(txt_black_player);
 CREATE INDEX IF NOT EXISTS ix_tbl_arch_created ON tbl_archived_game_snapshots(created_at DESC);
+CREATE INDEX IF NOT EXISTS ix_tbl_arch_cleanup ON tbl_archived_game_snapshots(bln_do_not_delete, created_at);
 
 -- Partitioned Archived Snapshots History Indices
 CREATE INDEX IF NOT EXISTS ix_tbl_arch_hist_code ON tbl_archived_game_snapshots_history(txt_session_code);

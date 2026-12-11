@@ -106,6 +106,21 @@ const toError = (err: unknown): Error =>
   err instanceof Error ? err : new Error(String(err));
 
 /**
+ * Runs `fn` over `items` with at most `concurrency` in flight at once. A full `batchSize` page of
+ * stale sessions processed strictly one-at-a-time would serialize unnecessarily; running every item
+ * at once (a bare `Promise.all(items.map(fn))`) could spike well past PocketHost's per-IP concurrent
+ * request cap (15 concurrent/IP; see this repo's AGENTS.md) once each item's own fan-out (multiple
+ * fetches per item) is accounted for. Chunking keeps both the wall-clock win and the cap respected.
+ */
+async function processInConcurrentChunks<T>(items: readonly T[],
+                                             concurrency: number,
+                                             fn: (item: T) => Promise<void>): Promise<void> {
+  for (let i = 0; i < items.length; i += concurrency) {
+    await Promise.all(items.slice(i, i + concurrency).map(fn));
+  }
+}
+
+/**
  * Triggers the server-side PocketBase cron job (`cleanup_stale_chess_sessions`) via `POST /api/crons/{cronId}`.
  */
 export async function triggerPocketBaseServerCron(baseUrl: string,
@@ -226,7 +241,10 @@ export async function prunePocketBaseSessions(baseUrl: string,
     'Content-Type': 'application/json'
   };
 
-  // 2. Fetch Stale Chess Sessions (no moves or updates in the last N days, excluding do_not_delete sessions)
+  // 2. Fetch Stale Chess Sessions (no moves or updates in the last N days, excluding do_not_delete sessions).
+  // Deliberately `sort=+created` (oldest-created first), not `updated` — the filter cutoff and the
+  // processing order are different concerns: among sessions that are ALL already stale by `updated`,
+  // the oldest-created ones are prioritized for pruning first within a page-sized batch.
   const filter = `updated < "${cutoffPocketBase}" && do_not_delete != true`;
   const listUrl = `${url}/api/collections/game_sessions/records?filter=${encodeURIComponent(
     filter
@@ -254,8 +272,10 @@ export async function prunePocketBaseSessions(baseUrl: string,
 
   const deletedCodes: string[] = [];
 
-  // 3. Snapshot Stale Chess Sessions into tbl_archived_game_snapshots, then Cascade Delete
-  for (const session of sessionList.items) {
+  // 3. Snapshot Stale Chess Sessions into tbl_archived_game_snapshots, then Cascade Delete.
+  // Each session issues up to 4 requests (2 parallel fetches + 1 POST + 1 DELETE), so a concurrency
+  // of 3 keeps the worst case (~12 in-flight requests) safely under PocketHost's 15-per-IP cap.
+  await processInConcurrentChunks(sessionList.items, 3, async session => {
     const deleteRes = await tryCatchAsync(async () => {
       // 3a. Capture moves and participants for compact snapshot
       const [movesRes, partsRes] = await Promise.all([
@@ -323,7 +343,7 @@ export async function prunePocketBaseSessions(baseUrl: string,
         );
       }
     });
-  }
+  });
 
   // 3d. Sweep all multi-game Sanctuary Arcade session collections (3+ days old & do_not_delete != true)
   for (const arc of ARCADE_CLEANUP_COLLECTIONS) {
@@ -334,7 +354,8 @@ export async function prunePocketBaseSessions(baseUrl: string,
       const arcRes = await fetch(arcUrl, { headers });
       if (!arcRes.ok) return;
       const arcList = (await arcRes.json()) as SessionListResponse;
-      for (const arcSession of arcList.items || []) {
+      // 2 requests/item (POST + DELETE); concurrency 5 keeps the worst case (~10 in-flight) under cap.
+      await processInConcurrentChunks(arcList.items || [], 5, async arcSession => {
         await fetch(`${url}/api/collections/${arc.snapCol}/records`, {
           method: 'POST',
           headers,
@@ -355,7 +376,7 @@ export async function prunePocketBaseSessions(baseUrl: string,
         if (delRes.ok) {
           deletedCodes.push(arcSession.session_code);
         }
-      }
+      });
     }, toError);
   }
 
@@ -367,7 +388,9 @@ export async function prunePocketBaseSessions(baseUrl: string,
     )}&perPage=${batchSize * 5}&sort=+updated&fields=id`, { headers });
     if (!evtRes.ok) return;
     const evtList = (await evtRes.json()) as { items?: ReadonlyArray<{ id: string }> };
-    for (const evt of evtList.items || []) {
+    // 1 request/item (DELETE only); concurrency 8 keeps the worst case under the per-IP cap while
+    // still clearing a batch of up to batchSize * 5 stale events far faster than strictly serially.
+    await processInConcurrentChunks(evtList.items || [], 8, async evt => {
       const delRes = await fetch(`${url}/api/collections/${ARCADE_EVENTS_COLLECTION}/records/${evt.id}`, {
         method: 'DELETE',
         headers
@@ -375,7 +398,7 @@ export async function prunePocketBaseSessions(baseUrl: string,
       if (delRes.ok) {
         deletedArcadeEvents += 1;
       }
-    }
+    });
   }, toError);
 
   const durationMs = currentEpochMs() - startTime;
@@ -421,7 +444,7 @@ export async function prunePocketBaseSessions(baseUrl: string,
     );
     if (oldAuditRes.ok) {
       const oldLogs = (await oldAuditRes.json()) as { items: Array<Record<string, any>> };
-      for (const log of oldLogs.items) {
+      await processInConcurrentChunks(oldLogs.items, 5, async log => {
         // Copy to history partition table
         await fetch(`${url}/api/collections/tbl_audit_cleanup_logs_history/records`, {
           method: 'POST',
@@ -442,17 +465,18 @@ export async function prunePocketBaseSessions(baseUrl: string,
           method: 'DELETE',
           headers
         });
-      }
+      });
     }
 
-    // Move snapshots older than 30 days to tbl_archived_game_snapshots_history
+    // Move snapshots older than 30 days to tbl_archived_game_snapshots_history — EXCLUDING pinned
+    // snapshots (bln_do_not_delete = true), which must stay in the active table indefinitely.
     const oldSnapRes = await fetch(
-      `${url}/api/collections/tbl_archived_game_snapshots/records?filter=${encodeURIComponent(`created < "${auditRetentionCutoff}"`)}&perPage=50`,
+      `${url}/api/collections/tbl_archived_game_snapshots/records?filter=${encodeURIComponent(`created < "${auditRetentionCutoff}" && bln_do_not_delete != true`)}&perPage=50`,
       { headers }
     );
     if (oldSnapRes.ok) {
       const oldSnaps = (await oldSnapRes.json()) as { items: Array<Record<string, any>> };
-      for (const snap of oldSnaps.items) {
+      await processInConcurrentChunks(oldSnaps.items, 5, async snap => {
         await fetch(`${url}/api/collections/tbl_archived_game_snapshots_history/records`, {
           method: 'POST',
           headers,
@@ -466,14 +490,15 @@ export async function prunePocketBaseSessions(baseUrl: string,
             int_total_plies: snap.int_total_plies,
             txt_pgn: snap.txt_pgn,
             json_snapshot_payload: snap.json_snapshot_payload,
-            txt_pruned_reason: snap.txt_pruned_reason
+            txt_pruned_reason: snap.txt_pruned_reason,
+            bln_do_not_delete: Boolean(snap.bln_do_not_delete)
           })
         });
         await fetch(`${url}/api/collections/tbl_archived_game_snapshots/records/${snap.id}`, {
           method: 'DELETE',
           headers
         });
-      }
+      });
     }
 
     // 6. Purge config audit records older than retention threshold where bln_do_not_delete != true
@@ -483,12 +508,12 @@ export async function prunePocketBaseSessions(baseUrl: string,
     );
     if (oldConfigAuditRes.ok) {
       const oldCfgLogs = (await oldConfigAuditRes.json()) as { items: Array<Record<string, any>> };
-      for (const cfgLog of oldCfgLogs.items) {
+      await processInConcurrentChunks(oldCfgLogs.items, 8, async cfgLog => {
         await fetch(`${url}/api/collections/tbl_audit_config_history/records/${cfgLog.id}`, {
           method: 'DELETE',
           headers
         });
-      }
+      });
     }
   }, toError);
 

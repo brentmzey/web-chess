@@ -18,6 +18,8 @@ describe('PocketBase Cascade Pruner Service & Stale Session Maintenance', () => 
     let historyBody: any = null;
     const deletedOldAuditLogs: string[] = [];
     const savedSnapshots: any[] = [];
+    let snapshotRolloverFilterUrl = '';
+    let snapshotHistoryBody: any = null;
 
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
       const urlStr = url.toString();
@@ -116,6 +118,7 @@ describe('PocketBase Cascade Pruner Service & Stale Session Maintenance', () => 
 
       // Query old snapshots for partition archival
       if (urlStr.includes('/api/collections/tbl_archived_game_snapshots/records?filter=')) {
+        snapshotRolloverFilterUrl = urlStr;
         return new Response(
           JSON.stringify({
             items: [
@@ -139,6 +142,7 @@ describe('PocketBase Cascade Pruner Service & Stale Session Maintenance', () => 
       }
 
       if (urlStr.includes('/api/collections/tbl_archived_game_snapshots_history/records') && init?.method === 'POST') {
+        snapshotHistoryBody = JSON.parse(init.body as string);
         return new Response(JSON.stringify({ id: 'hist_snap_1' }), { status: 200 });
       }
 
@@ -190,6 +194,13 @@ describe('PocketBase Cascade Pruner Service & Stale Session Maintenance', () => 
     expect(historyBody.txt_trace_id).toBe('trc_old_001');
     expect(historyBody.int_deleted_sessions).toBe(3);
     expect(deletedOldAuditLogs).toEqual(['old_log_1']);
+
+    // Pinned snapshots must never rotate into history, and the rotated record must carry its
+    // (non-pinned) do_not_delete value forward rather than silently dropping the field.
+    expect(decodeURIComponent(snapshotRolloverFilterUrl)).toContain('bln_do_not_delete != true');
+    expect(snapshotHistoryBody).not.toBeNull();
+    expect(snapshotHistoryBody.txt_session_code).toBe('SANCT-OLD-ROLLOVER');
+    expect(snapshotHistoryBody.bln_do_not_delete).toBe(false);
   });
 
   it('falls back to admin authentication if _superusers endpoint is unavailable', async () => {

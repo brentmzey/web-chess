@@ -255,4 +255,57 @@ describe('Sanctuary Real-Time SQL Schema, Foreign Keys & Indices', () => {
 
     db.close();
   });
+
+  it('automatically loads multiGameSchema.sql on boot so all 12 arcade session families exist without manual setup', () => {
+    const db = new SanctuaryDatabase(':memory:');
+    const raw = db.getRawDb();
+
+    const tables = raw
+      .query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;")
+      .all() as { name: string }[];
+    const tableNames = new Set(tables.map(t => t.name));
+
+    const expectedArcadeSessionTables = [
+      'tbl_bjk_sessions',
+      'tbl_res_sessions',
+      'tbl_uno_sessions',
+      'tbl_p10_sessions',
+      'tbl_pok_sessions',
+      'tbl_skp_sessions',
+      'tbl_set_sessions',
+      'tbl_sol_sessions',
+      'tbl_bar_sessions',
+      'tbl_mahj_sessions',
+      'tbl_chk_sessions',
+      'tbl_lcr_sessions'
+    ];
+    for (const table of expectedArcadeSessionTables) {
+      expect(tableNames.has(table)).toBe(true);
+    }
+
+    // Verify performance and concurrency PRAGMAs are applied
+    const busyTimeout = raw.query('PRAGMA busy_timeout;').get() as { timeout: number };
+    const tempStore = raw.query('PRAGMA temp_store;').get() as { temp_store: number };
+    const cacheSize = raw.query('PRAGMA cache_size;').get() as { cache_size: number };
+    expect(busyTimeout.timeout).toBe(5000);
+    expect(tempStore.temp_store).toBe(2); // MEMORY
+    expect(cacheSize.cache_size).toBe(-16000);
+
+    // Verify EXPLAIN QUERY PLAN uses the composite cleanup indices on both chess and arcade tables
+    const chessPlan = raw
+      .query(
+        'EXPLAIN QUERY PLAN SELECT id FROM game_sessions WHERE do_not_delete = 0 AND updated_at < 1000;'
+      )
+      .all() as Array<{ detail: string }>;
+    expect(chessPlan.some(row => row.detail.includes('ix_game_sessions_cleanup'))).toBe(true);
+
+    const lcrPlan = raw
+      .query(
+        'EXPLAIN QUERY PLAN SELECT id FROM tbl_lcr_sessions WHERE do_not_delete = 0 AND updated_at < 1000;'
+      )
+      .all() as Array<{ detail: string }>;
+    expect(lcrPlan.some(row => row.detail.includes('idx_lcr_cleanup_composite'))).toBe(true);
+
+    db.close();
+  });
 });
