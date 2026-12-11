@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with `RC#` Release Candidates (`X.Y.Z-rc.N`).
 Every general feature change or application behavior update is consolidated under the active `RC#` entry until `main` is pushed to remote, which triggers a production **Build & Release**.
 
+## [1.5.0-rc.21] - 2026-12-10
+### Fixed
+- **PocketHost Hook Deployment Actually Uses the Native `pockethost` v5 CLI (`scripts/pb-deploy-hooks.ts`)**:
+  - The prior "migration" off SFTP (`1.5.0-rc.15` era) still invoked the npm `pockethost@4.x` package via `bunx --package pockethost pockethost deploy ...` — that package was **retired by PocketHost on 2026-11-21** (confirmed via PocketHost's own announcement email), so every `bun run pb:deploy-hooks` was silently erroring out of its primary path and falling back to the legacy SFTP path (`~/.ssh/pockethost_ed25519`) on every single run without anyone noticing.
+  - Rewrote the script to call the native `pockethost` v5 CLI directly via `execFileSync('pockethost', [...])` — a plain argv array with zero shell string, zero `bunx`/`npx` indirection, and therefore zero risk of ever resolving the dead npm package again. Linked this repo to its PocketHost instance via `pockethost link` (writes the now-committed `.pocketbase/remotes.json`, which carries no secret — just the instance URL).
+  - Added `--dry-run`/`--force` passthrough (forwarded via `"$@"` in `package.json`'s `pb:deploy-hooks` script) and a fully dependency-injected `runDeployHooks()` so the flag-parsing and command-construction logic is unit tested (`tests/pbDeployHooks.test.ts`, 13 tests) without ever shelling out to the real binary.
+  - Verified live: `bun run pb:deploy-hooks` successfully redeployed `pb_hooks/` to the production instance (clearing 17 files of stale cruft left over from the broken deploy path in the process) and `bun run pb:cleanup` confirmed the deployed hook still runs correctly server-side.
+  - Removed the now-incorrect assumption (in this repo's own `AGENTS.md`) that `/opt/homebrew/bin/pockethost` was an unrelated "PocketOne" tool to avoid — it is in fact the correct native CLI binary.
+
 ## [1.5.0-rc.20] - 2026-12-10
 ### Added
 - **Left Center Right ("LCR") — `#13` in the Sanctuary Arcade Hub (`LCR-`, 2–12 Players)**:

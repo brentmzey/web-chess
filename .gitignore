@@ -54,4 +54,9 @@ pb_data/
 pb_cache/
 /types.d.ts
 pocketone.yaml
+# `.pocketone/sync.json` is per-machine file-hash bookkeeping from `pockethost link`/`deploy`/`dev`.
+# `.pocketbase/remotes.json` is deliberately NOT ignored — it has no secret, only the instance URL
+# (`pockethost link` saves the auth token elsewhere, in the OS keychain / `~/.pockethost`), and CI
+# needs it committed to know which remote to deploy to.
+.pocketone/
 

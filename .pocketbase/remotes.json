@@ -1,0 +1,8 @@
+{
+  "default": "web-chess",
+  "remotes": {
+    "web-chess": {
+      "url": "https://web-chess.pockethost.io"
+    }
+  }
+}
