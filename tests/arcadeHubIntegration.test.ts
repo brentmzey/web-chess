@@ -747,19 +747,18 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
     expect(html).toContain('id="btn-checkers-live-chat"');
     expect(html).toContain('id="btn-checkers-new-live-room"');
 
-    // Confirm Wisconsin Bar Dice appears FIRST (#1), Mahjong (#11), and Sanctuary Checkers (#12) in #arcade-hub-games-grid
+    // Confirm Wisconsin Bar Dice appears FIRST (#1), Left Center Right SECOND (#2), Chess (#3), Mahjong (#12), and Sanctuary Checkers (#13) in #arcade-hub-games-grid
     const hubGridIdx = html.indexOf('id="arcade-hub-games-grid"');
     const barDiceHubIdx = html.indexOf('data-game-ai="bardice"', hubGridIdx);
+    const lcrHubIdx = html.indexOf('data-game-ai="lcr"', hubGridIdx);
     const chessHubIdx = html.indexOf('data-game-ai="chess"', hubGridIdx);
     const solitaireHubIdx = html.indexOf('data-game-ai="solitaire"', hubGridIdx);
     const mahjongHubIdx = html.indexOf('data-game-ai="mahjong"', hubGridIdx);
     const checkersHubIdx = html.indexOf('data-game-ai="checkers"', hubGridIdx);
-    const lcrHubIdx = html.indexOf('data-game-ai="lcr"', hubGridIdx);
     expect(barDiceHubIdx).toBeGreaterThan(hubGridIdx);
-    expect(barDiceHubIdx).toBeLessThan(chessHubIdx);
+    expect(lcrHubIdx).toBeGreaterThan(barDiceHubIdx);
+    expect(lcrHubIdx).toBeLessThan(chessHubIdx);
     expect(mahjongHubIdx).toBeGreaterThan(solitaireHubIdx);
     expect(checkersHubIdx).toBeGreaterThan(mahjongHubIdx);
-    // Left Center Right (#13, highest int_sort_order) appears LAST in the hub grid
-    expect(lcrHubIdx).toBeGreaterThan(checkersHubIdx);
   });
 });

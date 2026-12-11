@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with `RC#` Release Candidates (`X.Y.Z-rc.N`).
 Every general feature change or application behavior update is consolidated under the active `RC#` entry until `main` is pushed to remote, which triggers a production **Build & Release**.
 
+## [1.5.0-rc.23] - 2026-12-10
+### Changed
+- **Sanctuary Arcade Hub Ordering — Left Center Right Promoted to `#2` (`index.html`, `src/constants/defaultConfigs.ts`)**:
+  - Moved **Left Center Right (LCR)** to position `#2` (`int_sort_order: 2`) immediately after **Wisconsin Bar Dice** (`#1`) in the Arcade Hub grid (`#arcade-hub-games-grid`), all 12 theater quick-switcher dropdowns, `DEFAULT_ARCADE_GAME_CONFIGS`, and live PocketHost `tbl_cfg_arcade_games`, shifting Chess..Checkers to `#3..#13` with all other ordering and behavior unchanged.
+
 ## [1.5.0-rc.22] - 2026-12-10
 ### Changed
 - **Database Storage, Indexing, Query Speed & Robustness Audit (`src/server/db/`, `src/server/pocketbase/`)**:

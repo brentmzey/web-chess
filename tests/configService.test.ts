@@ -17,7 +17,7 @@ describe('ConfigService & Hungarian Master Configuration Tables', () => {
     service = new ConfigService(db);
   });
 
-  it('seeds default configurations for all 13 arcade games (Wisconsin Bar Dice #1, Mahjong #11, Checkers #12, Left Center Right #13) and system controls', () => {
+  it('seeds default configurations for all 13 arcade games (Wisconsin Bar Dice #1, Left Center Right #2, Mahjong #12, Checkers #13) and system controls', () => {
     const seedResult = service.seedDefaultConfigurations();
     expect(seedResult.isSuccess()).toBe(true);
     const { gamesSeeded, controlsSeeded } = seedResult.getOrThrow();
@@ -53,11 +53,13 @@ describe('ConfigService & Hungarian Master Configuration Tables', () => {
     expect(allGames.length).toBe(13);
     expect(allGames[0]?.txt_game_key).toBe(ArcadeGameEnum.BarDice);
     expect(allGames[0]?.int_sort_order).toBe(1);
-    expect(allGames[10]?.txt_game_key).toBe(ArcadeGameEnum.Mahjong);
-    expect(allGames[10]?.int_sort_order).toBe(11);
-    expect(allGames[11]?.txt_game_key).toBe(ArcadeGameEnum.Checkers);
+    expect(allGames[1]?.txt_game_key).toBe(ArcadeGameEnum.Lcr);
+    expect(allGames[1]?.int_sort_order).toBe(2);
+    expect(allGames[2]?.txt_game_key).toBe(ArcadeGameEnum.Chess);
+    expect(allGames[2]?.int_sort_order).toBe(3);
+    expect(allGames[11]?.txt_game_key).toBe(ArcadeGameEnum.Mahjong);
     expect(allGames[11]?.int_sort_order).toBe(12);
-    expect(allGames[12]?.txt_game_key).toBe(ArcadeGameEnum.Lcr);
+    expect(allGames[12]?.txt_game_key).toBe(ArcadeGameEnum.Checkers);
     expect(allGames[12]?.int_sort_order).toBe(13);
 
     const activeGames = service.getAllArcadeGames(true);
