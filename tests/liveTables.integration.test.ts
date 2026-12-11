@@ -14,8 +14,9 @@ import { CathedralSolitaireEngine } from '../src/games/solitaire/solitaireEngine
 import { WisconsinBarDiceEngine, type DieValue } from '../src/games/bardice/barDiceEngine';
 import { SanctuaryMahjongEngine } from '../src/games/mahjong/mahjongEngine';
 import { SanctuaryCheckersEngine } from '../src/games/checkers/checkersEngine';
+import { LeftCenterRightEngine } from '../src/games/lcr/lcrEngine';
 import { createMahjongTile } from '../src/games/mahjong/mahjongTiles';
-import { CheckersColorEnum, MahjongSuitEnum, PokerActionEnum, PokerVariantEnum } from '../src/constants/gameEnums';
+import { CheckersColorEnum, LcrDieFaceEnum, MahjongSuitEnum, PokerActionEnum, PokerVariantEnum } from '../src/constants/gameEnums';
 import { LiveChatClient, chatMessagesTopic } from '../src/realtime/liveChatClient';
 
 /**
@@ -66,6 +67,7 @@ const engines = (overrides: Partial<ArcadeIntentEngines>): ArcadeIntentEngines =
   bardice: () => new WisconsinBarDiceEngine(4, 'Host'),
   mahjong: () => new SanctuaryMahjongEngine(4, 'Host'),
   checkers: () => new SanctuaryCheckersEngine('Host'),
+  lcr: () => new LeftCenterRightEngine(4, 'Host'),
   uno: () => new CardinalUnoEngine('Host', 4),
   skipbo: () => new SkipBoEngine('Host', 'Bot', 15, undefined, 4),
   phase10: () => new Phase10Engine('Host', 'Bot', undefined, 4),
@@ -292,6 +294,52 @@ describe('Live tables: host ↔ guest over the wire, every game', () => {
     expect(guest.state.lastCompletedTurn.isSome()).toBe(true);
   });
 
+  it('lcr: host and guest roll dice, pass chips, and sync Option fields (lastRoll, winnerId) over JSON wire', () => {
+    const { Dot, Left, Center, Right } = LcrDieFaceEnum;
+    // T1 (p1/Host, idx0): [Dot,Dot,Dot] -> no change.
+    // T2 (p2/Guest, idx1): [Left,Right,Center] -> p1 +1, p3 +1, pot +1, p2 drains to 0.
+    // T3 (p3/bot, idx2): [Center,Center,Center] -> pot +3, p3 drains to 1.
+    const scripted: LcrDieFaceEnum[] = [Dot, Dot, Dot, Left, Right, Center, Center, Center, Center];
+    let cursor = 0;
+    const roll = (): LcrDieFaceEnum => scripted[cursor++ % scripted.length]!;
+
+    const host = new LeftCenterRightEngine(3, 'Host', roll, 3);
+    const guest = new LeftCenterRightEngine(3, 'Host', roll, 3);
+    host.claimSeatForHuman(1, 'Guest');
+    const owners: SeatOwners = { p1: HOST, p2: GUEST };
+    const handlers = createArcadeIntentHandlers(engines({ lcr: () => host }));
+
+    // Guest cannot roll during Host's (p1's) opening turn
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'lcr_roll', {}).getOrThrow()).toBe(false);
+
+    // Host rolls all Dots -> nothing changes, turn passes to Guest (p2)
+    expect(host.rollDice().isSuccess()).toBe(true);
+    expect(host.state.players.map(p => p.chips)).toEqual([3, 3, 3]);
+    expect(host.state.currentTurnIndex).toBe(1);
+
+    // Guest rolls [Left, Right, Center] via intent -> p1 +1, p3 +1, pot +1, Guest drains to 0
+    expect(applyArcadeIntent(handlers, owners, GUEST, 'lcr_roll', {}).getOrThrow()).toBe(true);
+    expect(host.state.players.map(p => p.chips)).toEqual([4, 0, 4]);
+    expect(host.state.centerPot).toBe(1);
+    expect(host.state.currentTurnIndex).toBe(2);
+
+    // Bot seat (p3) rolls directly on the host -> [Center, Center, Center], pot grows, p3 drains to 1
+    expect(host.rollDice().isSuccess()).toBe(true);
+    expect(host.state.players.map(p => p.chips)).toEqual([4, 0, 1]);
+    expect(host.state.centerPot).toBe(4);
+    expect(host.state.currentTurnIndex).toBe(0);
+
+    // Sync full snapshot over JSON wire and confirm Option fields (lastRoll, winnerId) revive intact on Guest
+    const wireSnap = wire(exportTableSnapshot(host, { owners, game: 'lcr' }));
+    expect(importTableSnapshot(guest, wireSnap).isSuccess()).toBe(true);
+    expect(guest.state.lastRoll.isSome()).toBe(true);
+    expect(guest.state.lastRoll.getOrThrow()).toEqual(host.state.lastRoll.getOrThrow());
+    expect(guest.state.winnerId.isNone()).toBe(true);
+    expect(guest.state.players).toEqual(host.state.players);
+    expect(guest.state.centerPot).toBe(host.state.centerPot);
+    expect(guest.state.turnNumber).toBe(host.state.turnNumber);
+  });
+
   it('mahjong: conceals opponent hands and wall in public snapshot, routes discard & Ron claim over wire, and reveals on Mahjong', () => {
     const host = new SanctuaryMahjongEngine(4, 'Host');
     const guest = new SanctuaryMahjongEngine(4, 'Host');
@@ -479,7 +527,8 @@ describe('Live tables: host ↔ guest over the wire, every game', () => {
       ['avalon_quest', { pass: true }, 'p1'],
       ['mahj_tsumo', {}, 'p1'],
       ['mahj_concealed_kong', {}, 'p1'],
-      ['chk_move', { from: 40, to: 33 }, 'p1']
+      ['chk_move', { from: 40, to: 33 }, 'p1'],
+      ['lcr_roll', {}, 'p1']
     ];
     intents.forEach(([type, payload, seat]) =>
       expect(typeof applyArcadeIntent(handlers, { [seat]: GUEST }, GUEST, type, payload).getOrThrow()).toBe('boolean'));

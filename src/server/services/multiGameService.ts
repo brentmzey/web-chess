@@ -1632,6 +1632,206 @@ export class MultiGameService {
     );
   }
 
+  public createLcrSession(sessionCode: string,
+                          startingChips: number = 3,
+                          doNotDelete: boolean = false): Result<MultiGameSessionRecord, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        const flag = doNotDelete ? 1 : 0;
+        this.db
+          .prepare(
+            `INSERT INTO tbl_lcr_sessions
+             (id, session_code, status, turn_number, starting_chips, center_pot, do_not_delete, created_at, updated_at)
+             VALUES (?, ?, 'playing', 1, ?, 0, ?, ?, ?)`
+          )
+          .run(id, sessionCode, startingChips, flag, now, now);
+
+        logger.info(`[SERVER_SIDE] [LCR_TRACE] Created Left Center Right session ${sessionCode} (${id})`);
+        return {
+          id,
+          session_code: sessionCode,
+          status: 'playing',
+          do_not_delete: flag,
+          created_at: now,
+          updated_at: now
+        };
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_LCR_CREATE_SESSION',
+          message: `Failed to create Left Center Right session: ${String(err)}`,
+          data: { game: 'lcr', sessionCode, startingChips, doNotDelete },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public registerLcrSeat(sessionId: string,
+                         seatNumber: number,
+                         playerId: string,
+                         playerName: string,
+                         chips: number,
+                         isBot: boolean = false): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_lcr_seats
+             (id, session_id, seat_number, player_id, player_name, is_bot, chips, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionId, seatNumber, playerId, playerName, isBot ? 1 : 0, chips, now, now);
+
+        logger.info(`[SERVER_SIDE] [LCR_TRACE] Seated ${playerName} (${chips} chips) at seat #${seatNumber} in ${sessionId}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_LCR_ADD_SEAT',
+          message: `Failed to add Left Center Right seat: ${String(err)}`,
+          data: { game: 'lcr', sessionId, seatNumber, playerId, playerName, chips, isBot },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public recordLcrMove(sessionId: string,
+                       turnNumber: number,
+                       playerId: string,
+                       playerName: string,
+                       diceRolled: string,
+                       leftPassed: number,
+                       centerPassed: number,
+                       rightPassed: number,
+                       chipsAfter: number): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_lcr_moves
+             (id, session_id, turn_number, player_id, player_name, dice_rolled, left_passed, center_passed, right_passed, chips_after, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionId, turnNumber, playerId, playerName, diceRolled, leftPassed, centerPassed, rightPassed, chipsAfter, now);
+
+        this.db
+          .prepare(`UPDATE tbl_lcr_sessions SET turn_number = ?, center_pot = center_pot + ?, updated_at = ? WHERE id = ?`)
+          .run(turnNumber, centerPassed, now, sessionId);
+
+        logger.info(`[SERVER_SIDE] [LCR_TRACE] Turn #${turnNumber} (${playerName}) recorded for LCR ${sessionId}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_LCR_RECORD_MOVE',
+          message: `Failed to record Left Center Right move: ${String(err)}`,
+          data: { game: 'lcr', sessionId, turnNumber, playerId, playerName },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public recordLcrEvent(sessionId: string,
+                        eventSeq: number,
+                        eventType: string,
+                        payloadJson: string): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT INTO tbl_lcr_events
+             (id, session_id, event_seq, event_type, payload_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionId, eventSeq, eventType, payloadJson, now);
+
+        logger.info(`[SERVER_SIDE] [LCR_TRACE] Event #${eventSeq} (${eventType}) recorded for LCR ${sessionId}`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_LCR_RECORD_EVENT',
+          message: `Failed to record Left Center Right event: ${String(err)}`,
+          data: { game: 'lcr', sessionId, eventSeq, eventType },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public archiveLcrSnapshot(sessionCode: string,
+                            winnerName: string,
+                            totalTurns: number,
+                            doNotDelete: boolean,
+                            payloadJson: string): Result<UuidV4, DatabaseError> {
+    return tryCatch(
+      () => {
+        const id = generateUuidV4();
+        const now = currentEpochMs();
+        this.db
+          .prepare(
+            `INSERT OR REPLACE INTO tbl_archived_lcr_snapshots
+             (id, txt_session_code, txt_winner_name, int_total_turns, bln_do_not_delete, json_snapshot_payload, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, sessionCode, winnerName, totalTurns, doNotDelete ? 1 : 0, payloadJson, now);
+
+        logger.info(`[SERVER_SIDE] [LCR_TRACE] Archived snapshot for ${sessionCode} into tbl_archived_lcr_snapshots`);
+        return id;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_LCR_ARCHIVE_SNAPSHOT',
+          message: `Failed to archive Left Center Right snapshot: ${String(err)}`,
+          data: { game: 'lcr', sessionCode, winnerName, totalTurns, doNotDelete },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
+  public migrateLcrSnapshotsToHistory(): Result<number, DatabaseError> {
+    return tryCatch(
+      () => {
+        const migratedCount = this.db.transaction(() => {
+          const insertStmt = this.db.prepare(
+            `INSERT INTO tbl_archived_lcr_snapshots_history
+             (id, txt_session_code, txt_winner_name, int_total_turns, bln_do_not_delete, json_snapshot_payload, created_at)
+             SELECT id, txt_session_code, txt_winner_name, int_total_turns, bln_do_not_delete, json_snapshot_payload, created_at
+             FROM tbl_archived_lcr_snapshots`
+          );
+          const deleteStmt = this.db.prepare(`DELETE FROM tbl_archived_lcr_snapshots`);
+
+          const result = insertStmt.run();
+          deleteStmt.run();
+          return result.changes;
+        })();
+
+        logger.info(`[SERVER_SIDE] [LCR_TRACE] Migrated ${migratedCount} snapshots to tbl_archived_lcr_snapshots_history`);
+        return migratedCount;
+      },
+      err =>
+        new DatabaseError({
+          code: 'ERR_DB_LCR_MIGRATE_HISTORY',
+          message: `Failed to migrate Left Center Right snapshots to history: ${String(err)}`,
+          data: { game: 'lcr' },
+          traceId: generateTraceId(),
+          cause: err
+        })
+    );
+  }
+
   // ==========================================================================
   // 9. UNIVERSAL MULTI-GAME STALE SESSION PRUNER (3+ DAYS OLD & do_not_delete = 0)
   // ==========================================================================
@@ -1658,7 +1858,8 @@ export class MultiGameService {
           solitaire: [],
           bardice: [],
           mahjong: [],
-          checkers: []
+          checkers: [],
+          lcr: []
         };
 
         const tableConfigs = [
@@ -1737,6 +1938,13 @@ export class MultiGameService {
             sessionTable: 'tbl_chk_sessions',
             snapshotSql: `INSERT OR REPLACE INTO tbl_archived_chk_snapshots
               (id, txt_session_code, txt_winner_name, int_total_plies, bln_do_not_delete, json_snapshot_payload, created_at)
+              VALUES (?, ?, 'stale_pruned', 0, 0, ?, ?)`
+          },
+          {
+            game: 'lcr',
+            sessionTable: 'tbl_lcr_sessions',
+            snapshotSql: `INSERT OR REPLACE INTO tbl_archived_lcr_snapshots
+              (id, txt_session_code, txt_winner_name, int_total_turns, bln_do_not_delete, json_snapshot_payload, created_at)
               VALUES (?, ?, 'stale_pruned', 0, 0, ?, ?)`
           }
         ] as const;

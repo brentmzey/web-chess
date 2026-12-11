@@ -11,6 +11,7 @@ import type { SetEngine } from '../set/setEngine';
 import type { WisconsinBarDiceEngine } from '../bardice/barDiceEngine';
 import type { SanctuaryMahjongEngine } from '../mahjong/mahjongEngine';
 import type { SanctuaryCheckersEngine } from '../checkers/checkersEngine';
+import type { LeftCenterRightEngine } from '../lcr/lcrEngine';
 import {
   parseArcadeIntent,
   type ArcadeIntent,
@@ -33,6 +34,7 @@ export interface ArcadeIntentEngines {
   readonly bardice: () => WisconsinBarDiceEngine;
   readonly mahjong: () => SanctuaryMahjongEngine;
   readonly checkers: () => SanctuaryCheckersEngine;
+  readonly lcr: () => LeftCenterRightEngine;
   readonly ensureBjkBettingStage: () => void;
   readonly castAvalonBotQuestCards: () => void;
 }
@@ -120,7 +122,10 @@ export const createArcadeIntentHandlers = (e: ArcadeIntentEngines): ArcadeIntent
     e.mahjong().respondToClaimWindow(seat, p.action as MahjongClaimActionEnum, p.chowTileIds).isSuccess(),
   chk_move: (p, seat) =>
     playerTurnIs(e.checkers().state.players, e.checkers().state.currentTurnIndex, seat) &&
-    e.checkers().makeMove(seat, p.from, p.to).isSuccess()
+    e.checkers().makeMove(seat, p.from, p.to).isSuccess(),
+  lcr_roll: (_p, seat) =>
+    playerTurnIs(e.lcr().state.players, e.lcr().state.currentTurnIndex, seat) &&
+    e.lcr().rollDice().isSuccess()
 });
 
 /**

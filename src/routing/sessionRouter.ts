@@ -14,6 +14,7 @@ export type ArcadeGameType =
   | 'solitaire'
   | 'mahjong'
   | 'checkers'
+  | 'lcr'
   | ArcadeGameEnum;
 
 export interface ArcadeGameMetadata {
@@ -173,6 +174,18 @@ export const ARCADE_GAMES: Record<string, ArcadeGameMetadata> = {
     badgeText: 'Live & Playable',
     isAvailable: true,
     phaseNumber: 11
+  },
+  [ArcadeGameEnum.Lcr]: {
+    id: ArcadeGameEnum.Lcr,
+    title: 'Left Center Right',
+    tagline: 'Classic Midwest chip-passing dice game — roll, pass, and be the last one holding chips.',
+    codePrefix: GameCodePrefixEnum.Lcr,
+    minPlayers: 2,
+    maxPlayers: 12,
+    icon: 'swap_horiz',
+    badgeText: 'Live & Playable',
+    isAvailable: true,
+    phaseNumber: 12
   }
 };
 
@@ -200,6 +213,7 @@ export function detectGameFromSessionCode(code: string): ArcadeGameType {
   if (normalized.startsWith(GameCodePrefixEnum.Solitaire)) return ArcadeGameEnum.Solitaire;
   if (normalized.startsWith(GameCodePrefixEnum.Mahjong)) return ArcadeGameEnum.Mahjong;
   if (normalized.startsWith(GameCodePrefixEnum.Checkers)) return ArcadeGameEnum.Checkers;
+  if (normalized.startsWith(GameCodePrefixEnum.Lcr)) return ArcadeGameEnum.Lcr;
 
   // Default fallback for legacy or custom session codes
   return ArcadeGameEnum.Chess;

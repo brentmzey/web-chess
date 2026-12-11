@@ -65,6 +65,7 @@ const SESSION_FAMILIES = [
     { sessions: "tbl_bar_sessions", archive: "tbl_archived_bar_snapshots", kind: "session" },
     { sessions: "tbl_mahj_sessions", archive: "tbl_archived_mahj_snapshots", kind: "session" },
     { sessions: "tbl_chk_sessions", archive: "tbl_archived_chk_snapshots", kind: "session" },
+    { sessions: "tbl_lcr_sessions", archive: "tbl_archived_lcr_snapshots", kind: "session" },
     { sessions: "tbl_arcade_tables", archive: "tbl_archived_arcade_snapshots", kind: "arcade_table", movesField: "int_event_count" }
 ];
 
@@ -83,6 +84,7 @@ const ROTATING_TABLES = [
     "tbl_archived_bar_snapshots",
     "tbl_archived_mahj_snapshots",
     "tbl_archived_chk_snapshots",
+    "tbl_archived_lcr_snapshots",
     "tbl_archived_arcade_snapshots"
 ];
 

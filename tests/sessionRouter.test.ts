@@ -120,7 +120,7 @@ describe('Sanctuary Arcade Session Router & URL Deep-Linking', () => {
     expect(bjkUrl).toBe('https://web-chess.netlify.app/?game=blackjack&session=BJK-1122');
   });
 
-  it('contains complete metadata for all 12 Sanctuary Arcade games in ARCADE_GAMES and normalizes inline join codes', () => {
+  it('contains complete metadata for all 13 Sanctuary Arcade games in ARCADE_GAMES and normalizes inline join codes', () => {
     const expectedGames = [
       'bardice',
       'chess',
@@ -133,7 +133,8 @@ describe('Sanctuary Arcade Session Router & URL Deep-Linking', () => {
       'set',
       'solitaire',
       'mahjong',
-      'checkers'
+      'checkers',
+      'lcr'
     ] as const;
     for (const g of expectedGames) {
       const meta = ARCADE_GAMES[g];

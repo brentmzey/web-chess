@@ -221,6 +221,7 @@ export interface UIControllerElements {
   readonly bardiceModal: Option<HTMLElement>;
   readonly mahjongModal: Option<HTMLElement>;
   readonly checkersModal: Option<HTMLElement>;
+  readonly lcrModal: Option<HTMLElement>;
   readonly pokerModal: Option<HTMLElement>;
   readonly skipboModal: Option<HTMLElement>;
   readonly phase10Modal: Option<HTMLElement>;
@@ -360,6 +361,7 @@ export function buildUIControllerElements(overrides?: Readonly<Partial<UIControl
     bardiceModal: domById('bardice-modal'),
     mahjongModal: domById('mahjong-modal'),
     checkersModal: domById('checkers-modal'),
+    lcrModal: domById('lcr-modal'),
     pokerModal: domById('poker-modal'),
     skipboModal: domById('skipbo-modal'),
     phase10Modal: domById('phase10-modal'),
@@ -1281,6 +1283,26 @@ export class UIController {
       .getOrElse(false);
   }
 
+  public showLcr(): void {
+    this.el.lcrModal.map(modal => {
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    });
+  }
+
+  public hideLcr(): void {
+    this.el.lcrModal.map(modal => {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    });
+  }
+
+  public isLcrVisible(): boolean {
+    return this.el.lcrModal
+      .map(modal => !modal.classList.contains('hidden'))
+      .getOrElse(false);
+  }
+
   public showArcadeJoinModal(gameTitle: string,
                              gameIcon: string,
                              sessionCode: string,
@@ -1349,6 +1371,7 @@ export class UIController {
     this.hideBarDice();
     this.hideMahjong();
     this.hideCheckers();
+    this.hideLcr();
   }
 
   public showArcadeRules(gameKey: string,
@@ -1410,7 +1433,8 @@ export class UIController {
       this.isSolitaireVisible() ||
       this.isBarDiceVisible() ||
       this.isMahjongVisible() ||
-      this.isCheckersVisible()
+      this.isCheckersVisible() ||
+      this.isLcrVisible()
     );
   }
 

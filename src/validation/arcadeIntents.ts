@@ -45,7 +45,8 @@ export const ARCADE_INTENT_SCHEMAS = {
   chk_move: z.object({
     from: z.number().int().min(0).max(63),
     to: z.number().int().min(0).max(63)
-  })
+  }),
+  lcr_roll: empty
 } as const;
 
 export type ArcadeIntentType = keyof typeof ARCADE_INTENT_SCHEMAS;

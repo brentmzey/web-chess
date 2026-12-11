@@ -335,7 +335,36 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     expect(histCount.count).toBe(2);
   });
 
-  it('prunes all stale 3+ day old sessions across all 11 arcade DB tables while strictly preserving do_not_delete = 1 and fresh games', () => {
+  it('manages Left Center Right sessions, seats, moves, events, snapshots, and history partitions', () => {
+    const db = initDb();
+    const service = new MultiGameService(db);
+
+    const lcrRes = service.createLcrSession('LCR-PRAIRIE', 3, false);
+    expect(lcrRes.isSuccess()).toBe(true);
+    const session = lcrRes.getOrThrow();
+
+    expect(service.registerLcrSeat(session.id, 1, 'usr_p1', 'Alice', 3, false).isSuccess()).toBe(true);
+    expect(service.registerLcrSeat(session.id, 2, 'bot_p2', 'Prairie Jo', 3, true).isSuccess()).toBe(true);
+
+    expect(
+      service.recordLcrMove(session.id, 1, 'usr_p1', 'Alice', '["left","center","right"]', 1, 1, 1, 0).isSuccess()
+    ).toBe(true);
+    expect(service.recordLcrEvent(session.id, 1, 'turn_resolved', '{"turn":1}').isSuccess()).toBe(true);
+
+    expect(service.archiveLcrSnapshot('LCR-PRAIRIE', 'Alice', 8, true, '{}').isSuccess()).toBe(true);
+    expect(service.archiveLcrSnapshot('LCR-FIELD', 'Bot', 12, false, '{}').isSuccess()).toBe(true);
+
+    const migrateRes = service.migrateLcrSnapshotsToHistory();
+    expect(migrateRes.isSuccess()).toBe(true);
+    expect(migrateRes.getOrThrow()).toBe(2);
+
+    const histCount = db.query('SELECT COUNT(*) as count FROM tbl_archived_lcr_snapshots_history').get() as {
+      count: number;
+    };
+    expect(histCount.count).toBe(2);
+  });
+
+  it('prunes all stale 3+ day old sessions across all 12 arcade DB tables while strictly preserving do_not_delete = 1 and fresh games', () => {
     const db = initDb();
     const service = new MultiGameService(db);
     const now = Date.now();
@@ -349,6 +378,8 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     service.createMahjongSession('MAHJ-PINNED', 'tabletop', true);
     service.createCheckersSession('CHK-STALE', false);
     service.createCheckersSession('CHK-PINNED', true);
+    service.createLcrSession('LCR-STALE', 3, false);
+    service.createLcrSession('LCR-PINNED', 3, true);
     service.createBlackjackSession('BJK-STALE', 10, 500, false);
     service.createBlackjackSession('BJK-PINNED', 10, 500, true);
     service.createBlackjackSession('BJK-FRESH', 10, 500, false);
@@ -370,6 +401,7 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
       'tbl_bar_sessions',
       'tbl_mahj_sessions',
       'tbl_chk_sessions',
+      'tbl_lcr_sessions',
       'tbl_bjk_sessions',
       'tbl_res_sessions',
       'tbl_uno_sessions',
@@ -388,11 +420,12 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
     expect(pruneRes.isSuccess()).toBe(true);
     const report = pruneRes.getOrThrow();
 
-    // Exactly 11 stale unpinned sessions (1 per game) should be pruned
-    expect(report.totalPruned).toBe(11);
+    // Exactly 12 stale unpinned sessions (1 per game) should be pruned
+    expect(report.totalPruned).toBe(12);
     expect(report.prunedByGame.bardice).toEqual(['BAR-STALE']);
     expect(report.prunedByGame.mahjong).toEqual(['MAHJ-STALE']);
     expect(report.prunedByGame.checkers).toEqual(['CHK-STALE']);
+    expect(report.prunedByGame.lcr).toEqual(['LCR-STALE']);
     expect(report.prunedByGame.blackjack).toEqual(['BJK-STALE']);
     expect(report.prunedByGame.avalon).toEqual(['AVALON-STALE']);
     expect(report.prunedByGame.uno).toEqual(['UNO-STALE']);
@@ -418,6 +451,12 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
 
     const archivedSol = db.query('SELECT txt_session_code FROM tbl_archived_sol_snapshots').all() as Array<{ txt_session_code: string }>;
     expect(archivedSol.map(r => r.txt_session_code)).toEqual(['SOL-STALE']);
+
+    const remainingLcr = db.query('SELECT session_code FROM tbl_lcr_sessions').all() as Array<{ session_code: string }>;
+    expect(remainingLcr.map(r => r.session_code)).toEqual(['LCR-PINNED']);
+
+    const archivedLcr = db.query('SELECT txt_session_code FROM tbl_archived_lcr_snapshots').all() as Array<{ txt_session_code: string }>;
+    expect(archivedLcr.map(r => r.txt_session_code)).toEqual(['LCR-STALE']);
   });
 
   it('captures DatabaseError with structured contextual data and UUID v4 traceId on DB failures', () => {
@@ -684,6 +723,67 @@ describe('MultiGameService - Dedicated Tables, Logging/Tracing & History Partiti
       Err: err => err
     });
     expect(chkMigErr.code).toBe('ERR_DB_CHK_MIGRATE_HISTORY');
+
+    // 12E. Left Center Right failure
+    const lcrRes = service.createLcrSession('LCR-FAIL');
+    expect(lcrRes.isFailure()).toBe(true);
+    const lcrErr = lcrRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(lcrErr.code).toBe('ERR_DB_LCR_CREATE_SESSION');
+
+    const lcrSeatRes = service.registerLcrSeat('invalid-lcr', 1, 'usr_1', 'Player', 3, false);
+    expect(lcrSeatRes.isFailure()).toBe(true);
+    const lcrSeatErr = lcrSeatRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(lcrSeatErr.code).toBe('ERR_DB_LCR_ADD_SEAT');
+
+    const lcrMoveRes = service.recordLcrMove('invalid-lcr', 1, 'usr_1', 'Player', '["left"]', 1, 0, 0, 2);
+    expect(lcrMoveRes.isFailure()).toBe(true);
+    const lcrMoveErr = lcrMoveRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(lcrMoveErr.code).toBe('ERR_DB_LCR_RECORD_MOVE');
+
+    const lcrEvtRes = service.recordLcrEvent('invalid-lcr', 1, 'turn_resolved', '{}');
+    expect(lcrEvtRes.isFailure()).toBe(true);
+    const lcrEvtErr = lcrEvtRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(lcrEvtErr.code).toBe('ERR_DB_LCR_RECORD_EVENT');
+
+    const lcrSnapRes = service.archiveLcrSnapshot('LCR-FAIL', 'Winner', 8, false, '{}');
+    expect(lcrSnapRes.isFailure()).toBe(true);
+    const lcrSnapErr = lcrSnapRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(lcrSnapErr.code).toBe('ERR_DB_LCR_ARCHIVE_SNAPSHOT');
+
+    const lcrMigRes = service.migrateLcrSnapshotsToHistory();
+    expect(lcrMigRes.isFailure()).toBe(true);
+    const lcrMigErr = lcrMigRes.match({
+      Ok: () => {
+        throw new Error('Expected failure');
+      },
+      Err: err => err
+    });
+    expect(lcrMigErr.code).toBe('ERR_DB_LCR_MIGRATE_HISTORY');
 
     // 13. Pruner failure
     const pruneRes = service.pruneAllStaleArcadeGames(3);

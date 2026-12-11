@@ -61,7 +61,8 @@ export enum ArcadeGameEnum {
   Set = 'set',
   Solitaire = 'solitaire',
   Mahjong = 'mahjong',
-  Checkers = 'checkers'
+  Checkers = 'checkers',
+  Lcr = 'lcr'
 }
 
 export enum GameCodePrefixEnum {
@@ -76,7 +77,8 @@ export enum GameCodePrefixEnum {
   Set = 'SET-',
   Solitaire = 'SOL-',
   Mahjong = 'MAHJ-',
-  Checkers = 'CHK-'
+  Checkers = 'CHK-',
+  Lcr = 'LCR-'
 }
 
 export enum AIModelEnum {
@@ -468,6 +470,13 @@ export const REAL_LIFE_GAME_CAPACITIES: Record<ArcadeGameEnum, GameCapacityConfi
     maxPlayers: 2,
     standardTableSeats: 2,
     description: '2 Players (WCDF / ACF Official 8x8 American Checkers & English Draughts) + Live Spectators'
+  },
+  [ArcadeGameEnum.Lcr]: {
+    game: ArcadeGameEnum.Lcr,
+    minPlayers: 2,
+    maxPlayers: 12,
+    standardTableSeats: 6,
+    description: '2 to 12 Players (Classic Midwest Left Center Right Chip-Passing Dice Game)'
   }
 };
 
@@ -531,6 +540,26 @@ export enum BarDiceActionEnum {
   Bank = 'bank',
   NewGame = 'new_game'
 }
+
+// ============================================================================
+// LEFT CENTER RIGHT (LCR CHIP-PASSING DICE GAME) ENUMS
+// ============================================================================
+
+export enum LcrStageEnum {
+  Playing = 'playing',
+  GameOver = 'game-over'
+}
+
+export enum LcrDieFaceEnum {
+  Dot = 'dot',
+  Left = 'left',
+  Center = 'center',
+  Right = 'right'
+}
+
+export const DEFAULT_LCR_STARTING_CHIPS = 3;
+export const MIN_LCR_STARTING_CHIPS = 1;
+export const MAX_LCR_STARTING_CHIPS = 10;
 
 // ============================================================================
 // SANCTUARY MAHJONG (4-PLAYER TABLETOP & SHANGHAI SOLITAIRE) ENUMS

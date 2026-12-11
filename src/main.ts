@@ -150,6 +150,17 @@ import {
   animateRolledDiceElements,
   animateTavernBannerPop
 } from './games/bardice/barDiceAnimator';
+import {
+  LeftCenterRightEngine,
+  LCR_FACE_SYMBOLS,
+  lcrNeighborIndices
+} from './games/lcr/lcrEngine';
+import {
+  animateLcrChipCountPulse,
+  animateLcrChipPass,
+  animateLcrDiceRoll,
+  animateLcrWinnerBannerPop
+} from './games/lcr/lcrAnimator';
 import { SanctuaryMahjongEngine } from './games/mahjong/mahjongEngine';
 import { ShanghaiSolitaireEngine } from './games/mahjong/mahjongSolitaireEngine';
 import {
@@ -196,6 +207,7 @@ import {
   ArcadeGameEnum,
   BarDicePlayerStatusEnum,
   BarDiceStageEnum,
+  LcrStageEnum,
   CardSuitEnum,
   CheckersColorEnum,
   CheckersStageEnum,
@@ -2816,7 +2828,8 @@ function main(): void {
     set: () => domById<HTMLSelectElement>('set-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
     solitaire: () => domById('solitaire-btn-new').map(btn => btn.click()),
     mahjong: () => domById<HTMLSelectElement>('mahjong-seats-select').map(sel => sel.dispatchEvent(new Event('change'))),
-    checkers: () => domById('checkers-btn-new').map(btn => btn.click())
+    checkers: () => domById('checkers-btn-new').map(btn => btn.click()),
+    lcr: () => domById<HTMLSelectElement>('lcr-seats-select').map(sel => sel.dispatchEvent(new Event('change')))
   };
 
   // The first tap arms the button and the second, within a few seconds, restarts, so a stray tap never wipes a game
@@ -2918,6 +2931,14 @@ function main(): void {
   });
 
   modalManager.register(
+    new ArcadeTheaterModal('lcr-modal', ['#btn-close-lcr', '#btn-close-lcr-x'])
+  ).onClose(() => {
+    disconnectActiveArcade();
+    forgetArcadeResume();
+    ui.hideLcr();
+  });
+
+  modalManager.register(
     new FloatingPanelModal('contrast-panel', '#close-contrast-btn')
   );
 
@@ -3009,6 +3030,10 @@ function main(): void {
     btn.addEventListener('click', () => ui.hideMahjong())
   );
 
+  fromNullable(document.getElementById('btn-close-lcr')).map(btn =>
+    btn.addEventListener('click', () => ui.hideLcr())
+  );
+
   // Universal Arcade Rules Modal Controls & Theater Guide Triggers
   fromNullable(document.getElementById('btn-close-arcade-rules')).map(btn =>
     btn.addEventListener('click', () => ui.hideArcadeRules())
@@ -3050,6 +3075,9 @@ function main(): void {
   fromNullable(document.getElementById('btn-checkers-rules')).map(btn =>
     btn.addEventListener('click', () => ui.showArcadeRules(ArcadeGameEnum.Checkers))
   );
+  fromNullable(document.getElementById('btn-lcr-rules')).map(btn =>
+    btn.addEventListener('click', () => ui.showArcadeRules(ArcadeGameEnum.Lcr))
+  );
 
   // Fullscreen Table Toggles
   const setupFullscreenToggle = (buttonId: string,
@@ -3077,6 +3105,7 @@ function main(): void {
   setupFullscreenToggle('btn-set-fullscreen', 'set-modal');
   setupFullscreenToggle('btn-mahjong-fullscreen', 'mahjong-modal');
   setupFullscreenToggle('btn-checkers-fullscreen', 'checkers-modal');
+  setupFullscreenToggle('btn-lcr-fullscreen', 'lcr-modal');
 
   document.addEventListener('fullscreenchange', () => {
     const isFs = !!document.fullscreenElement;
@@ -3090,7 +3119,8 @@ function main(): void {
       'btn-avalon-fullscreen',
       'btn-set-fullscreen',
       'btn-mahjong-fullscreen',
-      'btn-checkers-fullscreen'
+      'btn-checkers-fullscreen',
+      'btn-lcr-fullscreen'
     ].forEach(id => {
       fromNullable(document.getElementById(id)).map(btn => {
         btn.innerHTML = `<span class="material-symbols-rounded text-lg">${isFs ? 'fullscreen_exit' : 'fullscreen'}</span>`;
@@ -3530,6 +3560,11 @@ function main(): void {
       renderCheckersTheater();
       runCheckersBots();
       ui.showCheckers();
+    } else if (targetGame === 'lcr') {
+      setLcrMode(false);
+      renderLcrTable();
+      runLcrBots();
+      ui.showLcr();
     }
   };
 
@@ -3625,6 +3660,12 @@ function main(): void {
       setCheckersLiveMode(true);
       renderCheckersTheater();
       ui.showCheckers();
+    } else if (game === 'lcr') {
+      lcrLiveCode = code;
+      lcrEngine.claimSeatForHuman(0, playerName);
+      setLcrMode(true);
+      renderLcrTable();
+      ui.showLcr();
     }
   };
 
@@ -3859,6 +3900,14 @@ function main(): void {
           runCheckersBots();
         },
         ...playerListSeats(() => checkersEngine)
+      }),
+      [ArcadeGameEnum.Lcr]: () => some({
+        engine: engineRef(() => lcrEngine),
+        rerender: () => {
+          renderLcrTable();
+          runLcrBots();
+        },
+        ...playerListSeats(() => lcrEngine)
       })
     });
 
@@ -4003,7 +4052,8 @@ function main(): void {
       [ArcadeGameEnum.Set, ui.isSetVisible()],
       [ArcadeGameEnum.Solitaire, ui.isSolitaireVisible()],
       [ArcadeGameEnum.Mahjong, ui.isMahjongVisible()],
-      [ArcadeGameEnum.Checkers, ui.isCheckersVisible()]
+      [ArcadeGameEnum.Checkers, ui.isCheckersVisible()],
+      [ArcadeGameEnum.Lcr, ui.isLcrVisible()]
     ] as const).find(([, visible]) => visible)).map(([game]) => game);
 
   const arcadeTableSnapshotFor = (game: ArcadeGameEnum): unknown =>
@@ -4153,6 +4203,7 @@ function main(): void {
     bardice: () => barDiceEngine,
     mahjong: () => mahjongEngine,
     checkers: () => checkersEngine,
+    lcr: () => lcrEngine,
     uno: () => unoEngine,
     skipbo: () => skipboEngine,
     phase10: () => phase10Engine,
@@ -7656,6 +7707,387 @@ function main(): void {
   );
 
   // =========================================================================
+  // Left Center Right (LCR) Chip-Passing Dice Theater & Multiplayer Controls
+  // =========================================================================
+  let lcrEngine = new LeftCenterRightEngine(6, 'You');
+  let lcrLiveCode = generateArcadeCode(GameCodePrefixEnum.Lcr);
+  let lastRenderedLcrRollSeq = 0;
+  let lastRenderedLcrBannerKey = '';
+  let lcrWinnerBannerAnimated = false;
+
+  const lcrSeats = turnTableSeat(
+    () => lcrEngine.state.players,
+    () => lcrEngine.state.currentTurnIndex
+  );
+
+  const renderLcrTable = (): void => {
+    scheduleArcadeStateSync();
+    const s = lcrEngine.state;
+    const isMyTurn = s.stage !== LcrStageEnum.GameOver && lcrSeats.isLocalTurn();
+
+    domById<HTMLSelectElement>('lcr-seats-select').map(sel => {
+      sel.value = String(s.players.length);
+    });
+    domById<HTMLSelectElement>('lcr-starting-chips-select').map(sel => {
+      sel.value = String(s.startingChips);
+    });
+
+    // 1. Seats Track — chip piles, current-turn highlight, bot/human badge
+    domById('lcr-seats-track').map(track => {
+      const localIdOpt = localSeatKeyFor('p1');
+      track.innerHTML = s.players.map((p, idx) => {
+        const isCurrent = s.stage !== LcrStageEnum.GameOver && idx === s.currentTurnIndex;
+        const isLocal = localIdOpt.map(id => id === p.id).getOrElse(false);
+        const isWinner = s.winnerId.map(id => id === p.id).getOrElse(false);
+        const ownerParticipantId = fromNullable(liveSeatOwners[p.id]);
+        const canKick = isArcadeLive() &&
+          isLocalPlayerHost &&
+          ownerParticipantId.filter(oid => oid !== arcadeParticipantId).isSome();
+
+        const borderClass = isWinner
+          ? 'border-emerald-400 bg-emerald-950/50 ring-2 ring-emerald-400/50 shadow-lg'
+          : p.chips <= 0
+            ? 'border-white/10 bg-black/40 opacity-60'
+            : isCurrent
+              ? 'border-amber-400 bg-amber-950/70 ring-2 ring-amber-400/45 shadow-lg'
+              : 'border-white/15 bg-black/55';
+
+        const kickHtml = canKick
+          ? `<button type="button" data-kick-participant="${escapeHtml(ownerParticipantId.getOrElse(''))}" data-kick-name="${escapeHtml(p.name)}" class="ml-1 px-1.5 py-0.5 rounded bg-red-900/70 hover:bg-red-700 text-red-100 text-[9px] font-bold" title="Remove guest from the table">✕</button>`
+          : '';
+
+        return `
+          <div class="lcr-seat-card px-3 py-1.5 rounded-xl border ${borderClass} flex flex-col gap-0.5 min-w-[115px] transition">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="font-bold text-xs text-amber-100 truncate">
+                ${isWinner ? '🏆 ' : ''}${escapeHtml(p.name)}${isLocal ? ' (You)' : ''}
+              </span>
+              <div class="flex items-center gap-1">${kickHtml}</div>
+            </div>
+            <div class="flex items-center justify-between text-[10px] font-mono text-stone-300">
+              <span>${p.isBot ? '🤖 AI' : '🙂 Human'}</span>
+              <div id="lcr-chip-pile-${idx}" class="lcr-chip-pile flex items-center gap-1 font-bold text-amber-300">
+                <span class="text-sm">🪙</span>
+                <span id="lcr-chip-count-${idx}" class="lcr-chip-count">${p.chips}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      track.querySelectorAll<HTMLElement>('[data-kick-participant]').forEach(btn => {
+        btn.addEventListener('click', (e: Event) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const targetId = btn.getAttribute('data-kick-participant') || '';
+          const targetName = btn.getAttribute('data-kick-name') || 'Player';
+          if (targetId) {
+            kickLiveParticipant(targetId, targetName);
+          }
+        });
+      });
+    });
+
+    // 2. Dice Tray — last roll's faces, chip-fly animations on a fresh roll
+    domById('lcr-dice-tray').map(tray => {
+      const lastDiceFaces = s.lastRoll.map(r => r.diceRolled).getOrElse([]);
+      tray.innerHTML = [0, 1, 2].map(idx => {
+        const face = lastDiceFaces[idx];
+        const symbol = face !== undefined ? LCR_FACE_SYMBOLS[face] : '';
+        const visible = idx < lastDiceFaces.length;
+        return `<div id="lcr-die-${idx}" class="lcr-die-ui ${visible ? '' : 'invisible'} flex items-center justify-center font-black text-2xl">${symbol}</div>`;
+      }).join('');
+
+      if (s.rollSequence > lastRenderedLcrRollSeq) {
+        lastRenderedLcrRollSeq = s.rollSequence;
+        const diceEls = lastDiceFaces
+          .map((_, idx) => document.getElementById(`lcr-die-${idx}`) ?? undefined)
+          .filter((el): el is HTMLElement => el !== undefined);
+        animateLcrDiceRoll(diceEls);
+
+        s.lastRoll.map(roll => {
+          const rollerIdx = s.players.findIndex(p => p.id === roll.playerId);
+          if (rollerIdx < 0) return;
+          const rollerPileEl = document.getElementById(`lcr-chip-pile-${rollerIdx}`) ?? undefined;
+          animateLcrChipCountPulse(document.getElementById(`lcr-chip-count-${rollerIdx}`) ?? undefined);
+          const { leftIdx, rightIdx } = lcrNeighborIndices(rollerIdx, s.players.length);
+          if (roll.leftPassed > 0) {
+            animateLcrChipPass(rollerPileEl, document.getElementById(`lcr-chip-pile-${leftIdx}`) ?? undefined);
+            animateLcrChipCountPulse(document.getElementById(`lcr-chip-count-${leftIdx}`) ?? undefined);
+          }
+          if (roll.rightPassed > 0) {
+            animateLcrChipPass(rollerPileEl, document.getElementById(`lcr-chip-pile-${rightIdx}`) ?? undefined);
+            animateLcrChipCountPulse(document.getElementById(`lcr-chip-count-${rightIdx}`) ?? undefined);
+          }
+          if (roll.centerPassed > 0) {
+            animateLcrChipPass(rollerPileEl, document.getElementById('lcr-center-pot-pile') ?? undefined);
+          }
+        });
+      }
+    });
+
+    domById('lcr-center-pot').map(el => {
+      el.textContent = String(s.centerPot);
+    });
+
+    // 3. Status Banner & History Log
+    domById('lcr-status-banner').map(banner => {
+      const latestMsg = s.historyText[s.historyText.length - 1] ?? 'Roll the dice!';
+      banner.textContent = latestMsg;
+      const bannerKey = `${s.stage}:${s.turnNumber}:${s.rollSequence}`;
+      if (bannerKey !== lastRenderedLcrBannerKey) {
+        lastRenderedLcrBannerKey = bannerKey;
+      }
+    });
+
+    domById('lcr-history-log').map(logEl => {
+      logEl.innerHTML = s.historyText
+        .slice(-8)
+        .reverse()
+        .map(line => `<div>• ${escapeHtml(line)}</div>`)
+        .join('');
+    });
+
+    // 4. Winner Banner
+    domById('lcr-winner-banner').map(banner => {
+      const isOver = s.stage === LcrStageEnum.GameOver;
+      banner.classList.toggle('hidden', !isOver);
+      if (!isOver) {
+        lcrWinnerBannerAnimated = false;
+        return;
+      }
+      const winner = s.winnerId.flatMap(id => fromNullable(s.players.find(p => p.id === id)));
+      banner.textContent = winner
+        .map(p => `🏆 ${p.name} wins with all ${p.chips} chip${p.chips === 1 ? '' : 's'}!`)
+        .getOrElse('🏆 Game Over!');
+      if (!lcrWinnerBannerAnimated) {
+        lcrWinnerBannerAnimated = true;
+        animateLcrWinnerBannerPop(banner);
+      }
+    });
+
+    // 5. The only action in the game: Roll
+    domById<HTMLButtonElement>('lcr-btn-roll').map(btn => {
+      btn.disabled = !isMyTurn;
+    });
+  };
+
+  const runLcrBots = createBotDriver(
+    () => lcrEngine.state.stage === LcrStageEnum.GameOver,
+    () => lcrSeats.isBotTurn(),
+    () => {
+      lcrEngine.stepBotTurn().match({
+        Ok: () => soundFX.playDiceCupShake(),
+        Err: () => undefined
+      });
+    },
+    () => renderLcrTable()
+  );
+
+  const setLcrMode = (isLive: boolean): void => {
+    domById('lcr-live-session-info').map(el => {
+      el.classList.toggle('hidden', !isLive);
+      el.classList.toggle('flex', isLive);
+    });
+    if (isLive) {
+      domById('lcr-inline-join-bar').map(el => el.classList.add('hidden'));
+    }
+    domById('lcr-live-code').map(el => {
+      el.textContent = lcrLiveCode;
+    });
+    domById('lcr-tab-ai').map(btn => {
+      btn.className = !isLive
+        ? 'lcr-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-amber-500 text-stone-950 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition'
+        : 'lcr-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-transparent hover:bg-white/10 text-amber-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition';
+    });
+    domById('lcr-tab-live').map(btn => {
+      btn.className = isLive
+        ? 'lcr-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-amber-500 text-stone-950 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition'
+        : 'lcr-ctrl-btn px-3 sm:px-3.5 py-2 rounded-xl bg-transparent hover:bg-white/10 text-amber-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition';
+    });
+
+    if (isLive) {
+      setupArcadeRealtimeSession(
+        ArcadeGameEnum.Lcr,
+        lcrLiveCode,
+        verifiedPlayerName.getOrElse('Player'),
+        () => {
+          renderLcrTable();
+          runLcrBots();
+        }
+      );
+    } else {
+      disconnectActiveArcade();
+      if (typeof window !== 'undefined' && window.location.search) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    }
+    renderLcrTable();
+    runLcrBots();
+  };
+
+  const triggerLocalOrLiveLcrRoll = (): void => {
+    if (!lcrSeats.isLocalTurn() || lcrEngine.state.stage === LcrStageEnum.GameOver) return;
+    if (isLiveGuest()) {
+      sendArcadeIntent('lcr_roll', {});
+      return;
+    }
+    lcrEngine.rollDice().match({
+      Ok: nextState => {
+        soundFX.playDiceCupShake();
+        if (nextState.stage === LcrStageEnum.GameOver) {
+          soundFX.playCathedralOrganAndBell();
+        }
+        renderLcrTable();
+        runLcrBots();
+      },
+      Err: err => ui.showTemporaryBanner(err.message, 2500)
+    });
+  };
+
+  domById('lcr-btn-roll').map(btn =>
+    btn.addEventListener('click', triggerLocalOrLiveLcrRoll)
+  );
+
+  const resetLcrTableWithSeats = (seatCount: number): void => {
+    if (blockGuestTableReset()) return;
+    lastRenderedLcrRollSeq = 0;
+    lastRenderedLcrBannerKey = '';
+    lcrWinnerBannerAnimated = false;
+    const startingChips = domById<HTMLSelectElement>('lcr-starting-chips-select')
+      .map(s => parseInt(s.value || '3', 10))
+      .getOrElse(3);
+    lcrEngine = new LeftCenterRightEngine(
+      seatCount,
+      verifiedPlayerName.getOrElse('You'),
+      undefined,
+      startingChips
+    );
+    reseatAfterHostTableReset();
+    soundFX.playSelect();
+    renderLcrTable();
+    runLcrBots();
+  };
+
+  domById('btn-lcr-new-game').map(btn =>
+    btn.addEventListener('click', () => {
+      const seats = domById<HTMLSelectElement>('lcr-seats-select')
+        .map(s => parseInt(s.value || '6', 10))
+        .getOrElse(6);
+      resetLcrTableWithSeats(seats);
+    })
+  );
+
+  domById<HTMLSelectElement>('lcr-seats-select').map(sel =>
+    sel.addEventListener('change', () => {
+      const seats = parseInt(sel.value || '6', 10);
+      resetLcrTableWithSeats(seats);
+    })
+  );
+
+  domById<HTMLSelectElement>('lcr-starting-chips-select').map(sel =>
+    sel.addEventListener('change', () => {
+      const seats = domById<HTMLSelectElement>('lcr-seats-select')
+        .map(s => parseInt(s.value || '6', 10))
+        .getOrElse(6);
+      resetLcrTableWithSeats(seats);
+    })
+  );
+
+  domById('lcr-tab-ai').map(btn =>
+    btn.addEventListener('click', () => setLcrMode(false))
+  );
+
+  domById('lcr-tab-live').map(btn =>
+    btn.addEventListener('click', () => {
+      isLocalPlayerHost = true;
+      lcrLiveCode = generateArcadeCode(GameCodePrefixEnum.Lcr);
+      setLcrMode(true);
+    })
+  );
+
+  domById('btn-lcr-share-native').map(btn =>
+    btn.addEventListener('click', () => shareOrCopyArcadeInvite(lcrLiveCode, btn, 'Left Center Right'))
+  );
+
+  domById('btn-lcr-copy-link').map(btn =>
+    btn.addEventListener('click', () => copyArcadeMatchLink(lcrLiveCode, btn, 'Left Center Right'))
+  );
+
+  domById('btn-lcr-copy-code').map(btn =>
+    btn.addEventListener('click', () => copyArcadeMatchCode(lcrLiveCode, btn, 'Left Center Right'))
+  );
+
+  domById('lcr-live-code').map(el =>
+    el.addEventListener('click', () => copyArcadeMatchCode(lcrLiveCode, null, 'Left Center Right'))
+  );
+
+  domById('btn-lcr-new-live-room').map(btn =>
+    btn.addEventListener('click', () => {
+      isLocalPlayerHost = true;
+      lcrLiveCode = generateArcadeCode(GameCodePrefixEnum.Lcr);
+      const seats = domById<HTMLSelectElement>('lcr-seats-select')
+        .map(s => parseInt(s.value || '6', 10))
+        .getOrElse(6);
+      const startingChips = domById<HTMLSelectElement>('lcr-starting-chips-select')
+        .map(s => parseInt(s.value || '3', 10))
+        .getOrElse(3);
+      lastRenderedLcrRollSeq = 0;
+      lastRenderedLcrBannerKey = '';
+      lcrWinnerBannerAnimated = false;
+      lcrEngine = new LeftCenterRightEngine(
+        seats,
+        verifiedPlayerName.getOrElse('You'),
+        undefined,
+        startingChips
+      );
+      setLcrMode(true);
+      ui.showTemporaryBanner(`Fresh Live LCR Room ${lcrLiveCode} created! Share invite with friends.`, 3000);
+    })
+  );
+
+  const submitLcrInlineJoin = (): void => {
+    const raw = domById<HTMLInputElement>('lcr-join-code-input')
+      .map(el => el.value)
+      .getOrElse('');
+    normalizeGameJoinCodeInput(raw, GameCodePrefixEnum.Lcr).match({
+      Some: code => {
+        isLocalPlayerHost = false;
+        domById('lcr-inline-join-bar').map(el => el.classList.add('hidden'));
+        promptJoinLiveSession(detectGameFromSessionCode(code), code);
+      },
+      None: () => {
+        ui.showTemporaryBanner('Enter a 4-character room code (e.g. 7K2M or LCR-7K2M) or invite link.', 2800);
+      }
+    });
+  };
+
+  domById('lcr-btn-toggle-join').map(btn =>
+    btn.addEventListener('click', () => {
+      domById('lcr-inline-join-bar').map(bar => {
+        const willShow = bar.classList.contains('hidden');
+        bar.classList.toggle('hidden', !willShow);
+        if (willShow) {
+          domById<HTMLInputElement>('lcr-join-code-input').map(inp => inp.focus());
+        }
+      });
+    })
+  );
+
+  domById('lcr-btn-join-confirm').map(btn =>
+    btn.addEventListener('click', submitLcrInlineJoin)
+  );
+
+  domById<HTMLInputElement>('lcr-join-code-input').map(inp =>
+    inp.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitLcrInlineJoin();
+      }
+    })
+  );
+
+  // =========================================================================
   // Sanctuary Mahjong Dual-Mode Theater (4-Player Tabletop & Shanghai 144)
   // =========================================================================
   let mahjongEngine = new SanctuaryMahjongEngine(4, 'You (East 東)');
@@ -8823,6 +9255,12 @@ function main(): void {
         renderCheckersTheater();
         runCheckersBots();
         ui.showCheckers();
+      } else if (targetGame === 'lcr') {
+        ui.hideArcadeHub();
+        setLcrMode(false);
+        renderLcrTable();
+        runLcrBots();
+        ui.showLcr();
       } else if (targetGame && targetGame in ARCADE_GAMES) {
         const gameMeta = ARCADE_GAMES[targetGame];
         ui.setHubQuickJoinFeedback(
@@ -8910,6 +9348,12 @@ function main(): void {
         setCheckersLiveMode(true);
         renderCheckersTheater();
         ui.showCheckers();
+      } else if (targetGame === 'lcr') {
+        lcrLiveCode = generateArcadeCode(GameCodePrefixEnum.Lcr);
+        ui.hideArcadeHub();
+        setLcrMode(true);
+        renderLcrTable();
+        ui.showLcr();
       } else if (targetGame && targetGame in ARCADE_GAMES) {
         const gameMeta = ARCADE_GAMES[targetGame];
         ui.setHubQuickJoinFeedback(

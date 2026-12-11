@@ -200,5 +200,22 @@ export const ARCADE_GAME_RULES: Readonly<Record<string, GameRuleInfo>> = Object.
     ],
     officialUrl: 'https://en.wikipedia.org/wiki/English_draughts',
     urlLabel: 'Official English Draughts / American Checkers Rules (Wikipedia)'
+  },
+  lcr: {
+    id: 'lcr',
+    title: 'Left Center Right',
+    realLifeName: 'Left Center Right (LCR Dice Game)',
+    objective: 'Be the last player holding any chips — everyone else passes theirs away Left, Right, or into the Center Pot on the roll of the dice.',
+    summary: 'The classic Midwest chip-passing dice game: pure luck, zero decisions, all suspense.',
+    keyRules: [
+      'Each player starts with the same number of chips (3 by default, 1–10 by house rule) around the table.',
+      'On your turn, roll one six-sided die per chip you hold, up to 3 dice maximum — with 0 chips, your turn is skipped automatically.',
+      'Each die has 3 blank ("dot") faces plus one Left (L), one Center (C), and one Right (R) face.',
+      'Dots: keep that chip. L: pass 1 chip to the player on your left. R: pass 1 chip to the player on your right. C: put 1 chip into the Center Pot (out of play until the game ends).',
+      'Play continues around the table — a chip-less player can still receive chips passed to them and rejoin the action.',
+      'The last player left holding any chips wins the entire game and is credited every chip in the Center Pot!'
+    ],
+    officialUrl: 'https://en.wikipedia.org/wiki/LCR_(dice_game)',
+    urlLabel: 'Official Left Center Right (LCR) Dice Game Rules (Wikipedia)'
   }
 });

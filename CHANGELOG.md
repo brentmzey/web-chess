@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with `RC#` Release Candidates (`X.Y.Z-rc.N`).
 Every general feature change or application behavior update is consolidated under the active `RC#` entry until `main` is pushed to remote, which triggers a production **Build & Release**.
 
+## [1.5.0-rc.20] - 2026-12-10
+### Added
+- **Left Center Right ("LCR") — `#13` in the Sanctuary Arcade Hub (`LCR-`, 2–12 Players)**:
+  - Researched, verified, and codified the classic Midwest chip-passing dice game in [`docs/LEFT_CENTER_RIGHT_SPEC.md`](./docs/LEFT_CENTER_RIGHT_SPEC.md): a 6-sided die with 3 blank ("dot"), 1 Left (`L`), 1 Center (`C`), and 1 Right (`R`) face; roll one die per chip held (up to 3); dots keep, `L`/`R` pass a chip to that neighbor, `C` banks a chip into the Center Pot permanently; the last player holding any chips wins and is credited the entire pot.
+  - Pure functional engine with zero AI strategy needed (`src/games/lcr/lcrEngine.ts` — LCR is pure luck, so `stepBotTurn()` is just `rollDice()`), exposing independently-tested pure helpers (`lcrNeighborIndices`, `rollLcrDice`, `tallyLcrRoll`) with an injectable RNG, automatic skip-over of chip-less seats, and configurable starting chips (`1–10`, default `3`, `DEFAULT/MIN/MAX_LCR_STARTING_CHIPS`).
+  - GSAP v3.15+ dice-spill and chip-fly-to-neighbor/pot choreography (`src/games/lcr/lcrAnimator.ts`, bundled in the `vendor` chunk), full-screen `#lcr-modal` theater with a distinct cool-teal felt (`felt-lcr`), real-time SSE multiplayer & a single Zod-validated guest intent (`lcr_roll`), Hungarian SQLite (`tbl_lcr_sessions`, `tbl_lcr_seats`, `tbl_lcr_moves`, `tbl_lcr_events`) + PocketBase (`tbl_lcr_sessions`, `tbl_archived_lcr_snapshots`, `tbl_archived_lcr_snapshots_history`) persistence, and automated 3-day stale cleanup via `pb_hooks/sanctuary_maintenance.js`.
+  - Placed **Left Center Right** at `#13` (`int_sort_order: 13`, after Sanctuary Checkers `1..12`) at the end of the Sanctuary Arcade Hub grid, quick-switcher menus, and `DEFAULT_ARCADE_GAME_CONFIGS`. No `HIDDEN_INFO_POLICIES` entry needed — every die and chip movement is public information, exactly like Wisconsin Bar Dice.
+
 ## [1.5.0-rc.19] - 2026-12-01
 ### Fixed
 - **Wisconsin Bar Dice Solid Ivory Dice & High-Contrast Pip Rendering (`src/styles/main.css`, `src/games/bardice/barDiceAnimator.ts`)**:

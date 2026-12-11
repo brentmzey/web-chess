@@ -354,8 +354,8 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
     expect(suspendCalled).toBe(true);
   });
 
-  it('validates comprehensive real-life game rules repository for all 12 arcade games', () => {
-    const requiredKeys = ['bardice', 'chess', 'blackjack', 'poker', 'skipbo', 'phase10', 'uno', 'avalon', 'set', 'solitaire', 'mahjong', 'checkers'];
+  it('validates comprehensive real-life game rules repository for all 13 arcade games', () => {
+    const requiredKeys = ['bardice', 'chess', 'blackjack', 'poker', 'skipbo', 'phase10', 'uno', 'avalon', 'set', 'solitaire', 'mahjong', 'checkers', 'lcr'];
     expect(Object.keys(ARCADE_GAME_RULES).sort()).toEqual(requiredKeys.sort());
 
     for (const key of requiredKeys) {
@@ -582,7 +582,8 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
       'set-modal': new MockElement(),
       'solitaire-modal': new MockElement(),
       'mahjong-modal': new MockElement(),
-      'checkers-modal': new MockElement()
+      'checkers-modal': new MockElement(),
+      'lcr-modal': new MockElement()
     };
     Object.values(modals).forEach(m => m.classList.add('hidden'));
 
@@ -606,7 +607,8 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
         { name: 'Set', show: () => ui.showSet(), hide: () => ui.hideSet(), isVis: () => ui.isSetVisible(), el: modals['set-modal']! },
         { name: 'Solitaire', show: () => ui.showSolitaire(), hide: () => ui.hideSolitaire(), isVis: () => ui.isSolitaireVisible(), el: modals['solitaire-modal']! },
         { name: 'Mahjong', show: () => ui.showMahjong(), hide: () => ui.hideMahjong(), isVis: () => ui.isMahjongVisible(), el: modals['mahjong-modal']! },
-        { name: 'Checkers', show: () => ui.showCheckers(), hide: () => ui.hideCheckers(), isVis: () => ui.isCheckersVisible(), el: modals['checkers-modal']! }
+        { name: 'Checkers', show: () => ui.showCheckers(), hide: () => ui.hideCheckers(), isVis: () => ui.isCheckersVisible(), el: modals['checkers-modal']! },
+        { name: 'LCR', show: () => ui.showLcr(), hide: () => ui.hideLcr(), isVis: () => ui.isLcrVisible(), el: modals['lcr-modal']! }
       ];
 
       for (const g of games) {
@@ -718,7 +720,8 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
       set: 'set-seats-select',
       solitaire: 'solitaire-btn-new',
       mahjong: 'mahjong-seats-select',
-      checkers: 'checkers-btn-new'
+      checkers: 'checkers-btn-new',
+      lcr: 'lcr-seats-select'
     };
     Object.entries(resetTargets).forEach(([game, target]) => {
       expect(html).toContain(`id="btn-${game}-new-game" data-arcade-new-game="${game}"`);
@@ -751,9 +754,12 @@ describe('Sanctuary Arcade Multi-Game Hub UI & Hungarian Schema Architecture', (
     const solitaireHubIdx = html.indexOf('data-game-ai="solitaire"', hubGridIdx);
     const mahjongHubIdx = html.indexOf('data-game-ai="mahjong"', hubGridIdx);
     const checkersHubIdx = html.indexOf('data-game-ai="checkers"', hubGridIdx);
+    const lcrHubIdx = html.indexOf('data-game-ai="lcr"', hubGridIdx);
     expect(barDiceHubIdx).toBeGreaterThan(hubGridIdx);
     expect(barDiceHubIdx).toBeLessThan(chessHubIdx);
     expect(mahjongHubIdx).toBeGreaterThan(solitaireHubIdx);
     expect(checkersHubIdx).toBeGreaterThan(mahjongHubIdx);
+    // Left Center Right (#13, highest int_sort_order) appears LAST in the hub grid
+    expect(lcrHubIdx).toBeGreaterThan(checkersHubIdx);
   });
 });

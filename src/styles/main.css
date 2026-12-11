@@ -266,6 +266,158 @@ canvas:active {
     inset 0 -6px 12px rgba(0, 0, 0, 0.65);
 }
 
+/* Left Center Right — cool teal "country fairground" felt, distinct from Bar Dice's warm tavern tone */
+.felt-lcr {
+  background:
+    radial-gradient(ellipse at 50% 38%, rgba(13, 58, 52, 0.94) 0%, rgba(6, 32, 28, 0.98) 62%, rgba(2, 14, 12, 1) 100%);
+  box-shadow: inset 0 0 90px rgba(0, 0, 0, 0.88), 0 0 42px rgba(45, 212, 191, 0.18);
+}
+
+.lcr-die-ui {
+  width: clamp(4.4rem, 7.4vw, 6.2rem);
+  height: clamp(4.4rem, 7.4vw, 6.2rem);
+  border-radius: 1.05rem;
+  background-color: #fbf6e8;
+  background-image: radial-gradient(circle at 32% 28%, #fffdf9 0%, #f7eed7 62%, #e4d2ae 100%);
+  border: 2px solid #d6c096;
+  border-bottom: 5px solid #b0915c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: ui-monospace, monospace;
+  font-weight: 900;
+  font-size: clamp(1.6rem, 2.8vw, 2.4rem);
+  color: #1c1917;
+  box-shadow:
+    0 12px 22px -6px rgba(0, 0, 0, 0.78),
+    inset 0 2px 3px rgba(255, 255, 255, 0.85),
+    inset 0 -3px 6px rgba(120, 83, 28, 0.22);
+  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
+  user-select: none;
+}
+
+.lcr-die-ui--left {
+  color: #047857;
+}
+
+.lcr-die-ui--center {
+  color: #b45309;
+}
+
+.lcr-die-ui--right {
+  color: #0369a1;
+}
+
+.lcr-die-ui--dot {
+  color: #78716c;
+  font-size: clamp(2rem, 3.4vw, 2.9rem);
+}
+
+@media (max-width: 639px) {
+  .lcr-die-ui {
+    width: clamp(3.6rem, 16vw, 4.4rem);
+    height: clamp(3.6rem, 16vw, 4.4rem);
+    border-radius: 0.85rem;
+    font-size: clamp(1.3rem, 6vw, 1.8rem);
+  }
+}
+
+@media (forced-colors: active) {
+  .lcr-die-ui {
+    background: Canvas;
+    border-color: ButtonText;
+    color: CanvasText;
+  }
+}
+
+/* Procedural stacked-chip visuals (no image assets) */
+.lcr-chip-pile,
+.lcr-center-pot-ui .lcr-chip-stack {
+  position: relative;
+  width: 2.1rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+}
+
+.lcr-chip-pile::before,
+.lcr-chip-pile::after,
+.lcr-center-pot-ui .lcr-chip-stack::before,
+.lcr-center-pot-ui .lcr-chip-stack::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  width: 1.9rem;
+  height: 0.55rem;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+  border: 1.5px solid #78350f;
+  transform: translateX(-50%);
+}
+
+.lcr-chip-pile::before {
+  bottom: 0.45rem;
+}
+
+.lcr-chip-pile::after {
+  bottom: 0;
+  background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+}
+
+.lcr-chip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding: 0 0.4rem;
+  border-radius: 9999px;
+  background: rgba(13, 148, 136, 0.25);
+  border: 1px solid rgba(45, 212, 191, 0.5);
+  color: #5eead4;
+  font-weight: 800;
+  font-size: 0.75rem;
+  font-family: ui-monospace, monospace;
+}
+
+.lcr-center-pot-ui {
+  display: flex;
+  align-items: center;
+}
+
+.lcr-seat-card {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 0.9rem;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  white-space: nowrap;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+}
+
+.lcr-seat-card--active {
+  border-color: #2dd4bf;
+  background: rgba(13, 148, 136, 0.22);
+  box-shadow: 0 0 16px rgba(45, 212, 191, 0.35);
+  transform: translateY(-1px);
+}
+
+.lcr-seat-card--eliminated {
+  opacity: 0.45;
+}
+
+/* Transient chip-fly animation element created dynamically by lcrAnimator.ts */
+.lcr-flying-chip {
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, #fde68a 0%, #f59e0b 55%, #b45309 100%);
+  border: 2px solid #78350f;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
 .felt-blackjack {
   background: radial-gradient(ellipse at 50% 40%, rgba(14, 58, 40, 0.95) 0%, rgba(6, 28, 19, 0.98) 60%, rgba(3, 12, 8, 1) 100%);
   box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.8), 0 0 40px rgba(16, 185, 129, 0.15);

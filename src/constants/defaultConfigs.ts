@@ -263,6 +263,27 @@ export const DEFAULT_ARCADE_GAME_CONFIGS: readonly ArcadeGameConfigInput[] = Obj
     txt_badge_color: BadgeColorEnum.Rose,
     txt_theme_color: 'rose',
     json_layout_config: { icon: 'apps', feltClass: 'felt-checkers' }
+  },
+  {
+    txt_game_key: ArcadeGameEnum.Lcr,
+    txt_title: ARCADE_GAME_RULES.lcr.title,
+    txt_real_life_name: ARCADE_GAME_RULES.lcr.realLifeName,
+    txt_prefix: GameCodePrefixEnum.Lcr,
+    txt_category: ConfigCategoryEnum.TavernDice,
+    txt_summary: ARCADE_GAME_RULES.lcr.summary,
+    txt_objective: ARCADE_GAME_RULES.lcr.objective,
+    json_key_rules: ARCADE_GAME_RULES.lcr.keyRules,
+    txt_official_url: ARCADE_GAME_RULES.lcr.officialUrl,
+    txt_url_label: ARCADE_GAME_RULES.lcr.urlLabel,
+    int_min_players: 2,
+    int_max_players: 12,
+    int_sort_order: 13,
+    bln_is_active: true,
+    bln_is_maintenance: false,
+    txt_badge_text: 'Live & Playable',
+    txt_badge_color: BadgeColorEnum.Amber,
+    txt_theme_color: 'amber',
+    json_layout_config: { icon: 'swap_horiz', feltClass: 'felt-lcr' }
   }
 ]);
 
