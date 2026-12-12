@@ -51,6 +51,39 @@ const toMessage = (err: unknown): string => (err instanceof Error ? err.message 
 
 const parseJson = (raw: string): unknown => tryCatch(() => JSON.parse(raw) as unknown).getOrElse(raw);
 
+/** Same base-URL resolution `ArcadeRealtimeClient.getBaseUrl()` uses, available without a client instance. */
+export const resolveArcadeBaseUrl = (): string =>
+  typeof window !== 'undefined' && window.location
+    ? matchBool(['localhost', '127.0.0.1'].includes(window.location.hostname), {
+        true: () => '',
+        false: () => POCKETHOST_URL
+      })
+    : '';
+
+export const isPocketBaseBaseUrl = (base: string): boolean =>
+  base.includes('pockethost.io') || base.includes('/api/realtime');
+
+/**
+ * Whether a live arcade table still exists for this session code, so a stale or expired invite link
+ * can be caught before the UI commits to joining a table that no longer exists.
+ */
+export const checkArcadeTableExists = async (sessionCode: string): Promise<Result<boolean, string>> => {
+  const base = resolveArcadeBaseUrl();
+  return tryCatchAsync(async () => {
+    if (isPocketBaseBaseUrl(base)) {
+      const filter = `session_code="${sessionCode}"`;
+      const res = await fetch(
+        `${base}/api/collections/${ARCADE_TABLES_COLLECTION}/records?perPage=1&filter=${encodeURIComponent(filter)}`
+      );
+      if (!res.ok) throw new Error(await describeHttpFailure(res, 'Failed to look up table'));
+      const items = parseWith(ListResponseSchema, await res.json(), 'table list').map(list => list.items).getOrElse([]);
+      return items.length > 0;
+    }
+    const res = await fetch(`${base}/api/arcade/sessions/${encodeURIComponent(sessionCode)}`);
+    return res.ok;
+  }, toMessage);
+};
+
 /**
  * Builds the filtered PocketBase realtime topic for one arcade table. PocketBase delivers matching
  * records under an SSE event whose name is exactly this topic string.
@@ -114,19 +147,11 @@ export class ArcadeRealtimeClient {
   }
 
   public getBaseUrl(): string {
-    return fromNullable(this.config.baseUrl).getOrElse(
-      typeof window !== 'undefined' && window.location
-        ? matchBool(['localhost', '127.0.0.1'].includes(window.location.hostname), {
-            true: () => '',
-            false: () => POCKETHOST_URL
-          })
-        : ''
-    );
+    return fromNullable(this.config.baseUrl).getOrElse(resolveArcadeBaseUrl());
   }
 
   public isPocketBaseMode(): boolean {
-    const base = this.getBaseUrl();
-    return base.includes('pockethost.io') || base.includes('/api/realtime');
+    return isPocketBaseBaseUrl(this.getBaseUrl());
   }
 
   public getParticipantId(): string {

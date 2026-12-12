@@ -57,7 +57,7 @@ import { initScene } from './graphics/scene';
 import { RenderGovernor } from './graphics/renderGovernor';
 import { ShatterSystem } from './graphics/shatter';
 import { CameraController } from './interaction/camera';
-import { PocketBaseChessClient } from './realtime/pocketbaseClient';
+import { PocketBaseChessClient, checkChessSessionExists } from './realtime/pocketbaseClient';
 import { globalConfigClient } from './realtime/configClient';
 import {
   auditEncryptedStorage,
@@ -183,7 +183,13 @@ import {
   animateCheckersStatusBanner
 } from './games/checkers/checkersAnimator';
 import { DEFAULT_CHAT_RATE_LIMIT_MS, LiveChatClient } from './realtime/liveChatClient';
-import { ArcadeRealtimeClient, POCKETHOST_URL, type ArcadeConnectionStatus, type PrivateSeatState } from './realtime/arcadeRealtimeClient';
+import {
+  ArcadeRealtimeClient,
+  POCKETHOST_URL,
+  checkArcadeTableExists,
+  type ArcadeConnectionStatus,
+  type PrivateSeatState
+} from './realtime/arcadeRealtimeClient';
 import { PocketBaseMultiplexer } from './realtime/pocketbaseMultiplexer';
 import { exportTableSnapshot, importTableSnapshot, type ArcadeTableSnapshot, type SnapshotableEngine } from './games/multiplayer/tableSnapshot';
 import { compactHiddenSnapshot, HIDDEN_INFO_POLICIES, type HiddenInfoPolicy, type SeatSecrets } from './games/multiplayer/hiddenInfo';
@@ -3568,8 +3574,35 @@ function main(): void {
     }
   };
 
-  const promptJoinLiveSession = (gameType: ArcadeGameType,
-                                 sessionCode: string): void => {
+  // A failed network check fails open (treated as still live) so a transient lookup error never
+  // blocks a genuinely valid join; only a confirmed "not found" counts as expired.
+  const liveSessionStillExists = async (gameType: ArcadeGameType,
+                                        sessionCode: string): Promise<boolean> =>
+    matchBool(gameType === 'chess', {
+      true: () => checkChessSessionExists(sessionCode),
+      false: () => checkArcadeTableExists(sessionCode)
+    }).then(res => res.match({ Ok: found => found, Err: () => true }));
+
+  const bounceExpiredInviteToHub = (sessionCode: string): void => {
+    window.history.replaceState(null, '', window.location.pathname);
+    ui.hideAllArcadeModals();
+    ui.hideLiveSessionModal();
+    ui.hideArcadeJoinModal();
+    pendingJoinSessionCode = none();
+    pendingJoinGame = none();
+    ui.showArcadeHub();
+    ui.setHubQuickJoinFeedback(
+      `Invite link ${sessionCode} has expired or no longer exists. Start or join a fresh match below.`,
+      true
+    );
+  };
+
+  const promptJoinLiveSession = async (gameType: ArcadeGameType,
+                                       sessionCode: string): Promise<boolean> => {
+    if (!(await liveSessionStillExists(gameType, sessionCode))) {
+      bounceExpiredInviteToHub(sessionCode);
+      return false;
+    }
     pendingJoinGame = some(gameType);
     pendingJoinSessionCode = some(sessionCode);
     const meta = ARCADE_GAMES[gameType];
@@ -3580,6 +3613,7 @@ function main(): void {
       sessionCode,
       initialName
     );
+    return true;
   };
 
   const joinVerifiedArcadeGame = (game: ArcadeGameType,
@@ -7673,7 +7707,7 @@ function main(): void {
       Some: code => {
         isLocalPlayerHost = false;
         domById('bardice-inline-join-bar').map(el => el.classList.add('hidden'));
-        promptJoinLiveSession(detectGameFromSessionCode(code), code);
+        void promptJoinLiveSession(detectGameFromSessionCode(code), code);
       },
       None: () => {
         ui.showTemporaryBanner('Enter a 4-character room code (e.g. 7K2M or BAR-7K2M) or invite link.', 2800);
@@ -8054,7 +8088,7 @@ function main(): void {
       Some: code => {
         isLocalPlayerHost = false;
         domById('lcr-inline-join-bar').map(el => el.classList.add('hidden'));
-        promptJoinLiveSession(detectGameFromSessionCode(code), code);
+        void promptJoinLiveSession(detectGameFromSessionCode(code), code);
       },
       None: () => {
         ui.showTemporaryBanner('Enter a 4-character room code (e.g. 7K2M or LCR-7K2M) or invite link.', 2800);
@@ -9105,7 +9139,7 @@ function main(): void {
       Some: code => {
         isLocalPlayerHost = false;
         domById('checkers-inline-join-bar').map(el => el.classList.add('hidden'));
-        promptJoinLiveSession(detectGameFromSessionCode(code), code);
+        void promptJoinLiveSession(detectGameFromSessionCode(code), code);
       },
       None: () => {
         ui.showTemporaryBanner('Enter a 4-character room code (e.g. 4P9X or CHK-4P9X) or invite link.', 2800);
@@ -9373,16 +9407,22 @@ function main(): void {
       Some: ({ game, code }) => {
         isLocalPlayerHost = false;
         if (game === 'chess') {
-          forgetArcadeResume();
-          ui.hideArcadeHub();
-          ui.showLiveSessionModal();
-          ui.switchLiveSessionTab('join');
-          domById<HTMLInputElement>('live-join-code').map(joinCodeInput => {
-            joinCodeInput.value = code;
+          void liveSessionStillExists('chess', code).then(exists => {
+            if (!exists) {
+              bounceExpiredInviteToHub(code);
+              return;
+            }
+            forgetArcadeResume();
+            ui.hideArcadeHub();
+            ui.showLiveSessionModal();
+            ui.switchLiveSessionTab('join');
+            domById<HTMLInputElement>('live-join-code').map(joinCodeInput => {
+              joinCodeInput.value = code;
+            });
           });
         } else {
           ui.hideArcadeHub();
-          promptJoinLiveSession(game, code);
+          void promptJoinLiveSession(game, code);
         }
       },
       None: () => {
@@ -9606,6 +9646,7 @@ function main(): void {
 
     const storeState = chessStore.getState();
     persistenceEnabled = storeState.persistenceEnabled;
+    let liveSessionGone = false;
 
     if (outcome.status === StorageLoadStatusEnum.Restored && outcome.session) {
       currentMode = storeState.mode;
@@ -9665,7 +9706,9 @@ function main(): void {
           const sRes = await fetch(
             `${PocketBaseChessClient.getEndpoint()}/api/collections/game_sessions/records/${live.sessionId}`
           );
-          if (sRes.ok) {
+          if (sRes.status === 404) {
+            liveSessionGone = true;
+          } else if (sRes.ok) {
             const sData = (await sRes.json()) as Record<string, unknown>;
             parseChessSessionRecord(sData).match({
               Ok: rec => {
@@ -9706,10 +9749,27 @@ function main(): void {
           logger.warn('[LIVE] Could not fetch remote session FEN on restore:', e);
         }
 
-        ui.showTemporaryBanner(
-          `Reconnected to Live Session ${live.sessionCode} as ${liveUserRole.toUpperCase()}!`,
-          3200
-        );
+        if (liveSessionGone) {
+          activeRealtimeClient?.disconnect();
+          activeRealtimeClient = null;
+          currentMode = GameModeEnum.Minimax;
+          liveUserRole = 'white';
+          customGameOverOutcome = none();
+          chessClock = createChessClock(currentTimerRule);
+          chessStore.setState({ mode: GameModeEnum.Minimax, liveSession: undefined });
+          window.history.replaceState(null, '', window.location.pathname);
+          chess.reset();
+          ui.showArcadeHub();
+          ui.setHubQuickJoinFeedback(
+            `Live Session ${live.sessionCode} has expired or ended. Start a new game below.`,
+            true
+          );
+        } else {
+          ui.showTemporaryBanner(
+            `Reconnected to Live Session ${live.sessionCode} as ${liveUserRole.toUpperCase()}!`,
+            3200
+          );
+        }
       } else {
         // Replay move history so full algebraic chronicle & captured pieces restore
         chess.reset();
@@ -9749,6 +9809,7 @@ function main(): void {
     // URL search parameter & universal arcade game routing handling
     const route = resolveRoute(window.location.search);
     const restoredLiveChess =
+      !liveSessionGone &&
       outcome.status === StorageLoadStatusEnum.Restored &&
       Boolean(outcome.session && storeState.mode === GameModeEnum.Live && storeState.liveSession);
     if (restoredLiveChess) {
@@ -9768,24 +9829,31 @@ function main(): void {
       switchToArcadeGame(route.game);
     }
     route.sessionCode.filter(() => !resumedArcadeTable).map(sessionCode => {
+      const title = route.game in ARCADE_GAMES ? ARCADE_GAMES[route.game as ArcadeGameType].title : 'Match';
       if (route.game === 'chess') {
-        const activeLiveCode = chessStore.getState().liveSession?.sessionCode;
-        if (!activeLiveCode || activeLiveCode.toUpperCase() !== sessionCode.toUpperCase()) {
-          ui.showLiveSessionModal();
-          ui.switchLiveSessionTab('join');
-          domById<HTMLInputElement>('live-join-code').map(joinCodeInput => {
-            joinCodeInput.value = sessionCode.toUpperCase();
-          });
-        }
+        void liveSessionStillExists('chess', sessionCode).then(exists => {
+          if (!exists) {
+            bounceExpiredInviteToHub(sessionCode);
+            return;
+          }
+          const activeLiveCode = chessStore.getState().liveSession?.sessionCode;
+          if (!activeLiveCode || activeLiveCode.toUpperCase() !== sessionCode.toUpperCase()) {
+            ui.showLiveSessionModal();
+            ui.switchLiveSessionTab('join');
+            domById<HTMLInputElement>('live-join-code').map(joinCodeInput => {
+              joinCodeInput.value = sessionCode.toUpperCase();
+            });
+          }
+          ui.setHubQuickJoinFeedback(`Invited to ${title} match: ${sessionCode}`, false);
+        });
       } else {
         isLocalPlayerHost = false;
-        promptJoinLiveSession(route.game, sessionCode);
+        void promptJoinLiveSession(route.game, sessionCode).then(stillLive => {
+          if (stillLive) {
+            ui.setHubQuickJoinFeedback(`Invited to ${title} match: ${sessionCode}`, false);
+          }
+        });
       }
-      const title = route.game in ARCADE_GAMES ? ARCADE_GAMES[route.game as ArcadeGameType].title : 'Match';
-      ui.setHubQuickJoinFeedback(
-        `Invited to ${title} match: ${sessionCode}`,
-        false
-      );
     });
 
     syncBoardPiecesWithChessState();

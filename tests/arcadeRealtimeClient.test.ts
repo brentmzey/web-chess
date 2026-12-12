@@ -8,6 +8,7 @@ import {
   arcadeSubscriptionTopic,
   arcadePrivateTopic,
   privateRecordId,
+  checkArcadeTableExists,
   ARCADE_PRIVATE_COLLECTION,
   type PrivateSeatState,
   type ArcadeConnectionStatus
@@ -108,6 +109,28 @@ describe('ArcadeRealtimeClient', () => {
       const topic = arcadeSubscriptionTopic('BJK-T1');
       expect(topic.startsWith(`${ARCADE_EVENTS_COLLECTION}?options=`)).toBe(true);
       expect(JSON.parse(decodeURIComponent(topic.split('options=')[1]!))).toEqual({ query: { filter: 'session_code="BJK-T1"' } });
+    });
+  });
+
+  describe('checkArcadeTableExists (standalone expired-link check)', () => {
+    it('reports true/false/error against PocketHost, and local-server true/false by http status', async () => {
+      (globalThis as any).window = { location: { hostname: 'web-chess.netlify.app' } };
+      responder = () => jsonResponse({ items: [{ id: 't1', session_code: 'BJK-PB', status: 'active' }] });
+      expect((await checkArcadeTableExists('BJK-PB')).getOrThrow()).toBe(true);
+
+      responder = () => jsonResponse({ items: [] });
+      expect((await checkArcadeTableExists('BJK-GONE')).getOrThrow()).toBe(false);
+
+      responder = () => jsonResponse({}, 500);
+      expect((await checkArcadeTableExists('BJK-ERR')).isFailure()).toBe(true);
+
+      (globalThis as any).window = { location: { hostname: 'localhost' } };
+      responder = () => jsonResponse({ sessionCode: 'BJK-LOC' });
+      expect((await checkArcadeTableExists('BJK-LOC')).getOrThrow()).toBe(true);
+      expect(calls.at(-1)!.url).toBe('/api/arcade/sessions/BJK-LOC');
+
+      responder = () => jsonResponse({ error: 'not found' }, 404);
+      expect((await checkArcadeTableExists('BJK-GONE')).getOrThrow()).toBe(false);
     });
   });
 

@@ -5,7 +5,8 @@ import {
   sessionEventsTopic,
   POCKETHOST_URL,
   sanitizeTextInput,
-  sanitizeSessionCode
+  sanitizeSessionCode,
+  checkChessSessionExists
 } from '../src/realtime/pocketbaseClient';
 import { setDevModeOverride } from '../src/utils/env';
 
@@ -366,6 +367,19 @@ describe('PocketBaseChessClient Realtime Adapter & PocketHost Connectivity', () 
       },
       Err: (err) => { throw err; }
     });
+  });
+
+  it('checks whether a chess session code still resolves to a live record (expired-link detection)', async () => {
+    globalThis.fetch = mock(async () => new Response(JSON.stringify({ items: [{ id: 'sess-abc' }] }), { status: 200 })) as any;
+    expect((await checkChessSessionExists('SANCT-ABCD')).getOrThrow()).toBe(true);
+
+    globalThis.fetch = mock(async () => new Response(JSON.stringify({ items: [] }), { status: 200 })) as any;
+    expect((await checkChessSessionExists('SANCT-GONE')).getOrThrow()).toBe(false);
+
+    globalThis.fetch = mock(async () => new Response('', { status: 500, statusText: 'Internal Server Error' })) as any;
+    expect((await checkChessSessionExists('SANCT-ERR')).isFailure()).toBe(true);
+
+    expect((await checkChessSessionExists('AB')).getOrThrow()).toBe(false);
   });
 
   it('handles session lookup failures when joining', async () => {

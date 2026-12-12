@@ -69,6 +69,25 @@ export interface PocketBaseRealtimeMessage {
 export const sessionEventsTopic = (sessionId: string): string =>
   `session_events?options=${encodeURIComponent(JSON.stringify({ query: { filter: `session="${sessionId}"` } }))}`;
 
+/**
+ * Whether a chess match session code still resolves to a live `game_sessions` record, so a stale or
+ * pruned invite link can be caught before the UI opens a join flow doomed to fail.
+ */
+export const checkChessSessionExists = async (sessionCode: string,
+                                               baseUrl?: string): Promise<Result<boolean, string>> => {
+  const url = PocketBaseChessClient.getEndpoint(baseUrl);
+  const code = sanitizeSessionCode(sessionCode || '');
+  return tryCatchAsync(async () => {
+    if (code.length < 4) return false;
+    const res = await fetch(
+      `${url}/api/collections/game_sessions/records?filter=(session_code='${encodeURIComponent(code)}')`
+    );
+    if (!res.ok) throw new Error(`Session lookup failed: ${res.statusText}`);
+    const data = (await res.json()) as { items: unknown[] };
+    return data.items.length > 0;
+  }, err => (err instanceof Error ? err.message : String(err)));
+};
+
 export class PocketBaseChessClient {
   private readonly multiplexer: PocketBaseMultiplexer;
   private multiplexerUnsub: Option<() => void> = none();

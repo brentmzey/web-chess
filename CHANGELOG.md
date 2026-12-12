@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with `RC#` Release Candidates (`X.Y.Z-rc.N`).
 Every general feature change or application behavior update is consolidated under the active `RC#` entry until `main` is pushed to remote, which triggers a production **Build & Release**.
 
+## [1.5.0-rc.24] - 2026-12-11
+### Fixed
+- **Expired/Invalid Invite Links No Longer Strand or "Crash" Players (`src/main.ts`, `src/realtime/arcadeRealtimeClient.ts`, `src/realtime/pocketbaseClient.ts`)**:
+  - Added standalone `checkArcadeTableExists` and `checkChessSessionExists` existence checks (reused by, and refactored out of, the existing per-client lookups) so a `?session=CODE` deep link, a pasted invite link, or a manually typed room code is validated against the server **before** any join UI opens.
+  - Previously, clicking an expired/pruned arcade-game invite link silently "succeeded" into a dead game screen that never synced with any host or peer (`claimSeat` only ever wrote an event row and never checked whether the table still existed). It now shows `Invite link <CODE> has expired or no longer exists.` in the Arcade Hub and leaves the player there instead of opening the join flow.
+  - The IndexedDB auto-restore path for a saved Live Chess session likewise previously showed a false "Reconnected to Live Session" banner even when the session had already been pruned server-side (a silent 404). It now detects the 404, disconnects the dead realtime client, clears the stale live-session state, strips the `?session=` query string, and bounces the player to the Arcade Hub with an honest "has expired or ended" message.
+  - All three entry points (auto deep-link on page load, the Arcade Hub's manual paste-a-code box, and each arcade game's inline join bar) now share the same validation and hub fallback, so no path can open a join modal, or silently "join," a table/session that no longer exists.
+
 ## [1.5.0-rc.23] - 2026-12-10
 ### Changed
 - **Sanctuary Arcade Hub Ordering — Left Center Right Promoted to `#2` (`index.html`, `src/constants/defaultConfigs.ts`)**:
